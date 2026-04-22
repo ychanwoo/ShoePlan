@@ -1,0 +1,46 @@
+import { redirect } from "next/navigation";
+import { exchangeProviderCode } from "@/lib/mobileOauth";
+import {
+  decodeMobileOauthState,
+  isMobileOauthState,
+  type MobileOauthProvider,
+} from "@/lib/mobileState";
+import { signMobileToken } from "@/lib/mobileToken";
+
+type SearchParamValue = string | string[] | undefined;
+type SearchParams = Record<string, SearchParamValue>;
+
+function first(value: SearchParamValue) {
+  return Array.isArray(value) ? value[0] : value;
+}
+
+export async function redirectMobileOauthCallbackIfNeeded(
+  provider: MobileOauthProvider,
+  searchParams: SearchParams,
+) {
+  const code = first(searchParams.code);
+  const state = first(searchParams.state) ?? "";
+  const mobileState = decodeMobileOauthState(state);
+
+  if (!code || !isMobileOauthState(mobileState, provider)) {
+    return;
+  }
+
+  const callbackUrl = new URL(mobileState!.appRedirect!);
+
+  try {
+    const user = await exchangeProviderCode(provider, code, state);
+    const mobileToken = signMobileToken(user.oauth_id, provider);
+
+    callbackUrl.searchParams.set("mobileToken", mobileToken);
+    callbackUrl.searchParams.set("provider", provider);
+  } catch (error) {
+    console.error(`Mobile ${provider} callback error:`, error);
+    callbackUrl.searchParams.set(
+      "error_description",
+      `${provider} 로그인 처리에 실패했습니다.`,
+    );
+  }
+
+  redirect(callbackUrl.toString());
+}
