@@ -31,7 +31,7 @@ export default function SplashScreen() {
   }, [router]);
 
   return (
-    <div className="min-h-screen flex justify-center">
+    <div className="min-h-screen flex items-center justify-center">
       <BrandLogo size={300} className="animate-fade-scale" />
     </div>
   );
