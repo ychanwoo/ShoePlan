@@ -22,20 +22,22 @@ export async function redirectMobileOauthCallbackIfNeeded(
   const state = first(searchParams.state) ?? "";
   const mobileState = decodeMobileOauthState(state);
 
-  if (!code || !isMobileOauthState(mobileState, provider)) {
+  if (!isMobileOauthState(mobileState, provider)) {
     return;
   }
 
   const callbackUrl = new URL(mobileState!.appRedirect!);
 
   try {
+    if (first(searchParams.error) || !code) {
+      throw new Error("Authorization was not completed.");
+    }
     const user = await exchangeProviderCode(provider, code, state);
     const mobileToken = signMobileToken(user.oauth_id, provider);
 
     callbackUrl.searchParams.set("mobileToken", mobileToken);
     callbackUrl.searchParams.set("provider", provider);
-  } catch (error) {
-    console.error(`Mobile ${provider} callback error:`, error);
+  } catch {
     callbackUrl.searchParams.set(
       "error_description",
       `${provider} 로그인 처리에 실패했습니다.`,
