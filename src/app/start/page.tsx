@@ -1,6 +1,5 @@
 "use client";
-import Image from "next/image";
-import LogoImg from "@/assets/logo.svg";
+import BrandLogo from "@/components/common/BrandLogo";
 import MainBtn from "@/components/button/MainBtn";
 
 export default function StartPage() {
@@ -10,7 +9,7 @@ export default function StartPage() {
   return (
     <>
       <div className="pt-30 flex justify-center">
-        <Image src={LogoImg} alt="ShoePlan" width={300} height={300} />
+        <BrandLogo size={300} />
       </div>
 
       <div className="text-center">

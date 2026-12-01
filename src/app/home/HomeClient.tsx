@@ -1,5 +1,7 @@
 "use client";
 
+import { InfoIcon } from "lucide-react";
+import { InfoPopover } from "@/components/homeTab/InfoPopover";
 import HeaderBar from "@/components/common/HeaderBar";
 import Loading from "@/components/common/Loading";
 import TabBar from "@/components/common/TabBar";
@@ -23,7 +25,7 @@ export default function HomeClient() {
       setIsLoading(true);
 
       try {
-        const response = await fetch("/api/me");
+        const response = await fetch("/api/me?view=profile");
         const data = await response.json();
 
         if (data.oauthId) {
@@ -86,7 +88,10 @@ export default function HomeClient() {
 
   return (
     <>
-      <HeaderBar title="Home" showInfo />
+      <HeaderBar
+        title="Home"
+        action={<InfoPopover><InfoIcon className="w-5 h-5" /></InfoPopover>}
+      />
 
       <div className="h-[calc(100vh-11vh)] overflow-y-auto pb-80">
         <div className="flex flex-col items-center relative top-25">

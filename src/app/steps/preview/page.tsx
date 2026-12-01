@@ -1,6 +1,6 @@
 "use client";
 import Image from "next/image";
-import LogoImg from "@/assets/logo.svg";
+import BrandLogo from "@/components/common/BrandLogo";
 import MainBtn from "@/components/button/MainBtn";
 import { calculateShoeLife } from "@/utils/calculateShoeLife";
 import { useEffect, useState } from "react";
@@ -98,13 +98,7 @@ export default function PreviewPage() {
     <>
       {/* 상단 로고 이미지*/}
       <div>
-        <Image
-          src={LogoImg}
-          alt="ShoePlan"
-          width={100}
-          height={100}
-          className="ml-3"
-        />
+        <BrandLogo size={100} className="ml-3" />
       </div>
 
       <div className="px-4 pb-10 pt-10">

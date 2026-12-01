@@ -1,7 +1,6 @@
 "use client";
 
-import LogoImg from "@/assets/logo.svg";
-import Image from "next/image";
+import BrandLogo from "@/components/common/BrandLogo";
 import { WheelEvent, useEffect, useRef, useState } from "react";
 import Picker from "react-mobile-picker";
 import { StepNavigationProps } from "@/types/StepNavigationProps";
@@ -87,13 +86,7 @@ export default function StepOnePage({ onNext }: StepNavigationProps) {
     <>
       {/* 상단 로고 이미지 */}
       <div>
-        <Image
-          src={LogoImg}
-          alt="ShoePlan"
-          width={100}
-          height={100}
-          className="ml-3"
-        />
+        <BrandLogo size={100} className="ml-3" />
       </div>
 
       {/* Process */}
