@@ -1,3 +1,4 @@
+import { getOAuthRedirectUri } from "@/lib/oauthConfig";
 import { NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
 
@@ -14,7 +15,7 @@ export async function POST(req: Request) {
     params.append("grant_type", "authorization_code");
     params.append("client_id", process.env.NEXT_PUBLIC_GOOGLE_CLIENT_ID!);
     params.append("client_secret", process.env.GOOGLE_CLIENT_SECRET!);
-    params.append("redirect_uri", process.env.NEXT_PUBLIC_GOOGLE_REDIRECT_URI!);
+    params.append("redirect_uri", getOAuthRedirectUri("google"));
     params.append("code", code);
 
     const tokenRes = await fetch("https://oauth2.googleapis.com/token", {

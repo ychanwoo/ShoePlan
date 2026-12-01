@@ -1,3 +1,4 @@
+import { getOAuthRedirectUri } from "@/lib/oauthConfig";
 import { createClient } from "@supabase/supabase-js";
 import type { MobileOauthProvider } from "@/lib/mobileState";
 
@@ -63,7 +64,7 @@ async function exchangeGoogleCode(code: string) {
   params.append("grant_type", "authorization_code");
   params.append("client_id", process.env.NEXT_PUBLIC_GOOGLE_CLIENT_ID!);
   params.append("client_secret", process.env.GOOGLE_CLIENT_SECRET!);
-  params.append("redirect_uri", process.env.NEXT_PUBLIC_GOOGLE_REDIRECT_URI!);
+  params.append("redirect_uri", getOAuthRedirectUri("google"));
   params.append("code", code);
 
   const tokenRes = await fetch("https://oauth2.googleapis.com/token", {
@@ -93,7 +94,7 @@ async function exchangeKakaoCode(code: string) {
   params.append("grant_type", "authorization_code");
   params.append("client_id", process.env.NEXT_PUBLIC_KAKAO_CLIENT_ID!);
   params.append("client_secret", process.env.KAKAO_CLIENT_SECRET!);
-  params.append("redirect_uri", process.env.NEXT_PUBLIC_KAKAO_REDIRECT_URI!);
+  params.append("redirect_uri", getOAuthRedirectUri("kakao"));
   params.append("code", code);
 
   const tokenRes = await fetch("https://kauth.kakao.com/oauth/token", {

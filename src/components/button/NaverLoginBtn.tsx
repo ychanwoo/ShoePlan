@@ -1,3 +1,4 @@
+import { getOAuthRedirectUri } from "@/lib/oauthConfig";
 import NaverIcon from "../common/icons/NaverIcon";
 
 export function NaverLoginBtn() {
@@ -8,7 +9,7 @@ export function NaverLoginBtn() {
       https://nid.naver.com/oauth2.0/authorize
       ?response_type=code
       &client_id=${process.env.NEXT_PUBLIC_NAVER_CLIENT_ID}
-      &redirect_uri=${process.env.NEXT_PUBLIC_NAVER_REDIRECT_URI}
+      &redirect_uri=${getOAuthRedirectUri("naver")}
       &state=${state}
     `.replace(/\s+/g, "");
 
