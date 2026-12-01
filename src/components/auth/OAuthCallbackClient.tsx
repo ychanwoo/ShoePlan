@@ -15,7 +15,7 @@ const messages: Record<OAuthFailure, [string, string]> = {
   invalid: ["로그인을 다시 시작해 주세요", "로그인 정보가 없거나 만료되었어요."],
   network: ["연결을 확인해 주세요", "인터넷 연결이 불안정해 로그인을 완료하지 못했어요."],
   timeout: ["로그인이 지연되고 있어요", "잠시 후 다시 시도해 주세요. 계속된다면 다른 로그인 방법을 이용해 주세요."],
-  server: ["로그인을 완료하지 못했어요", "일시적인 문제가 발생했어요. 잠시 후 다시 시도해 주세요."],
+  server: ["로그인을 완료하지 못했어요", "일시적인 문제가 발생했어요.\n잠시 후 다시 시도해 주세요."],
 };
 
 export function OAuthCallbackClient({ provider }: { provider: MobileOauthProvider }) {
@@ -52,7 +52,7 @@ export function OAuthCallbackClient({ provider }: { provider: MobileOauthProvide
           <CircleAlert aria-hidden="true" className="mx-auto mb-6 h-9 w-9 text-[#94A3B8]" strokeWidth={1.5} />
           <div role="alert">
             <h1 id="login-error-title" className="text-xl font-semibold text-white">{messages[failure][0]}</h1>
-            <p className="mt-3 text-sm leading-6">{messages[failure][1]}</p>
+            <p className="mt-3 whitespace-pre-line break-keep text-sm leading-6">{messages[failure][1]}</p>
           </div>
           <div className="mt-9">
             {mobile ? <p className="text-sm leading-6">앱으로 돌아가 로그인을 다시 시작해 주세요.</p> : <div className="text-black [&>button]:w-full"><RetryButton /></div>}
