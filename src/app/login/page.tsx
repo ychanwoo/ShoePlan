@@ -1,7 +1,6 @@
 "use client";
 
-import Image from "next/image";
-import LogoImg from "@/assets/logo.svg";
+import BrandLogo from "@/components/common/BrandLogo";
 import { GoogleLoginBtn } from "@/components/button/GoogleLoginBtn";
 import { KakaoLoginBtn } from "@/components/button/KakaoLoginBtn";
 import { NaverLoginBtn } from "@/components/button/NaverLoginBtn";
@@ -21,13 +20,7 @@ export default function LoginPage() {
     <>
       <div className="login-page">
         <div className="login-logo-wrap flex justify-center relative top-42">
-          <Image
-            src={LogoImg}
-            alt="ShoePlan"
-            width={340}
-            height={340}
-            className="login-logo"
-          />
+          <BrandLogo size={340} className="login-logo" />
         </div>
 
         <p className="login-subtitle text-[#CBD5E1] text-sm text-center relative top-45">

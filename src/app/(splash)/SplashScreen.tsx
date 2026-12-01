@@ -1,7 +1,6 @@
 "use client";
 
-import Image from "next/image";
-import LogoImg from "@/assets/logo.svg";
+import BrandLogo from "@/components/common/BrandLogo";
 import { useEffect } from "react";
 import { useRouter } from "next/navigation";
 
@@ -33,13 +32,7 @@ export default function SplashScreen() {
 
   return (
     <div className="min-h-screen flex justify-center">
-      <Image
-        src={LogoImg}
-        alt="ShoePlan"
-        width={300}
-        height={300}
-        className="animate-fade-scale"
-      />
+      <BrandLogo size={300} className="animate-fade-scale" />
     </div>
   );
 }

@@ -8,7 +8,7 @@ import {
   MODELS,
   RUNNING_TYPE_OPTIONS,
 } from "@/constants/selectModalOptions";
-import { ChevronDown } from "lucide-react";
+import { StatsCard, StatsSelectField } from "./StatsFields";
 import { useCallback, useEffect, useState } from "react";
 import { usePathname } from "next/navigation";
 import Loading from "@/components/common/Loading";
@@ -155,111 +155,37 @@ export default function StatsPage() {
 
       {/* Running modify */}
       <div className="space-y-5 pt-10 h-[calc(100dvh-11vh)] overflow-y-auto">
-        <div className="shoeplan-card bg-[#242E35] w-75 mx-auto py-5 rounded-2xl">
-          <div className="flex items-center gap-2 px-5 mb-5">
-            <div className="w-1.5 h-5 bg-[#1E7F4F] rounded-full"></div>
-            <h2 className="text-white text-lg font-semibold tracking-wide">
-              Running Profile
-            </h2>
-          </div>
+        <StatsCard title="Running Profile">
+          <StatsSelectField
+            label="Running Distance"
+            hint="(Monthly)"
+            value={value.distance}
+            placeholder="거리를 선택해주세요"
+            onClick={() => setOpen("distance")}
+          />
+          <StatsSelectField
+            label="Running Type"
+            value={value.type}
+            placeholder="타입을 선택해주세요"
+            onClick={() => setOpen("type")}
+          />
+        </StatsCard>
 
-          <div className="flex flex-col gap-y-5 px-5">
-            {/* distance 선택 */}
-            <div className="flex flex-col gap-y-2">
-              <label className="flex items-baseline gap-1.5 pl-1">
-                <span className="text-sm font-medium text-[#CBD5E1]">
-                  Running Distance
-                </span>
-                <span className="text-[11px] font-light text-[#6B7280] uppercase tracking-wider">
-                  (Monthly)
-                </span>
-              </label>
-              <button
-                className="flex items-center justify-between w-full bg-[#1B242C] px-4 py-3 rounded-xl border border-[#374151] hover:border-[#1E7F4F] transition-colors focus:outline-none"
-                onClick={() => setOpen("distance")}
-              >
-                <span
-                  className={`text-sm ${value.distance ? "text-white" : "text-[#6B7280]"}`}
-                >
-                  {value.distance || "거리를 선택해주세요"}
-                </span>
-                <ChevronDown className="text-[#94A3B8] w-4 h-4 shrink-0" />
-              </button>
-            </div>
-
-            {/* type 선택 */}
-            <div className="flex flex-col gap-y-2">
-              <label className="flex items-baseline gap-1.5 pl-1">
-                <span className="text-sm font-medium text-[#CBD5E1]">
-                  Running Type
-                </span>
-              </label>
-              <button
-                className="flex items-center justify-between w-full bg-[#1B242C] px-4 py-3 rounded-xl border border-[#374151] hover:border-[#1E7F4F] transition-colors focus:outline-none"
-                onClick={() => setOpen("type")}
-              >
-                <span
-                  className={`text-sm ${value.type ? "text-white" : "text-[#6B7280]"}`}
-                >
-                  {value.type || "타입을 선택해주세요"}
-                </span>
-                <ChevronDown className="text-[#94A3B8] w-4 h-4 shrink-0" />
-              </button>
-            </div>
-          </div>
-        </div>
-
-        {/* Running shoe */}
-        <div className="shoeplan-card bg-[#242E35] w-75 mx-auto py-5 rounded-2xl">
-          <div className="flex items-center gap-2 px-5 mb-5">
-            <div className="w-1.5 h-5 bg-[#1E7F4F] rounded-full"></div>
-            <h2 className="text-white text-lg font-semibold tracking-wide">
-              Running Shoe
-            </h2>
-          </div>
-
-          <div className="flex flex-col gap-y-5 px-5">
-            {/* Brand 선택 */}
-            <div className="flex flex-col gap-y-2">
-              <label className="flex items-baseline gap-1.5 pl-1">
-                <span className="text-sm font-medium text-[#CBD5E1]">
-                  Brand
-                </span>
-              </label>
-              <button
-                className="flex items-center justify-between w-full bg-[#1B242C] px-4 py-3 rounded-xl border border-[#374151] hover:border-[#1E7F4F] transition-colors focus:outline-none"
-                onClick={() => handleShoeChangeRequest("brand")}
-              >
-                <span
-                  className={`text-sm ${value.brand ? "text-white" : "text-[#6B7280]"}`}
-                >
-                  {value.brand || "브랜드를 선택해주세요"}
-                </span>
-                <ChevronDown className="text-[#94A3B8] w-4 h-4 shrink-0" />
-              </button>
-            </div>
-            {/* Model 선택 */}
-            <div className="flex flex-col gap-y-2">
-              <label className="flex items-baseline gap-1.5 pl-1">
-                <span className="text-sm font-medium text-[#CBD5E1]">
-                  Model
-                </span>
-              </label>
-              <button
-                disabled={!value.brand}
-                className="flex items-center justify-between w-full bg-[#1B242C] px-4 py-3 rounded-xl border border-[#374151] hover:border-[#1E7F4F] transition-colors focus:outline-none disabled:opacity-40 disabled:cursor-not-allowed disabled:hover:border-[#374151]"
-                onClick={() => handleShoeChangeRequest("model")}
-              >
-                <span
-                  className={`text-sm ${value.model ? "text-white" : "text-[#6B7280]"}`}
-                >
-                  {value.model || "모델을 선택해주세요"}
-                </span>
-                <ChevronDown className="text-[#94A3B8] w-4 h-4 shrink-0" />
-              </button>
-            </div>
-          </div>
-        </div>
+        <StatsCard title="Running Shoe">
+          <StatsSelectField
+            label="Brand"
+            value={value.brand}
+            placeholder="브랜드를 선택해주세요"
+            onClick={() => handleShoeChangeRequest("brand")}
+          />
+          <StatsSelectField
+            label="Model"
+            value={value.model}
+            disabled={!value.brand}
+            placeholder="모델을 선택해주세요"
+            onClick={() => handleShoeChangeRequest("model")}
+          />
+        </StatsCard>
 
         {/* Running status */}
         <div className="shoeplan-card text-[#CBD5E1] bg-[#242E35] w-75 mx-auto pt-5 pb-5 rounded-2xl font-light transition-all duration-300">

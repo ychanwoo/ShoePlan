@@ -1,6 +1,5 @@
 "use client";
-import Image from "next/image";
-import LogoImg from "@/assets/logo.svg";
+import BrandLogo from "@/components/common/BrandLogo";
 import { StepNavigationProps } from "@/types/StepNavigationProps";
 import NextBtn from "../button/NextBtn";
 import { useState } from "react";
@@ -57,13 +56,7 @@ export default function StepFivePage({ onNext, onPrev }: StepNavigationProps) {
     <>
       {/* 상단 로고 이미지*/}
       <div>
-        <Image
-          src={LogoImg}
-          alt="ShoePlan"
-          width={100}
-          height={100}
-          className="ml-3"
-        />
+        <BrandLogo size={100} className="ml-3" />
       </div>
 
       {/* Process */}

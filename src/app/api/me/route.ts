@@ -7,7 +7,7 @@ const supabase = createClient(
   process.env.SUPABASE_SERVICE_ROLE_KEY!,
 );
 
-export async function GET() {
+export async function GET(request: Request) {
   const cookieStore = cookies();
   const oauthId = (await cookieStore).get("oauthId")?.value;
 
@@ -15,31 +15,24 @@ export async function GET() {
     return NextResponse.json({ oauthId: null, profile: null, user: null });
   }
 
-  // 1. user_profile 테이블에서 러닝 관련 데이터 가져오기
-  const { data: profile, error: profileError } = await supabase
-    .from("user_profile")
-    .select("*")
-    .eq("oauth_id", oauthId)
-    .single();
+  const profileOnly = new URL(request.url).searchParams.get("view") === "profile";
+  const [profileResult, userResult] = await Promise.all([
+    supabase.from("user_profile").select("*").eq("oauth_id", oauthId).single(),
+    profileOnly
+      ? null
+      : supabase.from("users").select("*").eq("oauth_id", oauthId).single(),
+  ]);
 
-  if (profileError) {
-    console.error("Error fetching user_profile:", profileError);
+  if (profileResult.error) {
+    console.error("Error fetching user_profile:", profileResult.error);
   }
-
-  // 2. users 테이블에서 이메일, 프로필 이미지, provider 정보 가져오기
-  const { data: user, error: userError } = await supabase
-    .from("users")
-    .select("*")
-    .eq("oauth_id", oauthId) // users 테이블의 고유 id 컬럼과 비교
-    .single();
-
-  if (userError) {
-    console.error("Error fetching users DB:", userError);
+  if (userResult?.error) {
+    console.error("Error fetching users DB:", userResult.error);
   }
 
   return NextResponse.json({
     oauthId,
-    profile: profile || null,
-    user: user || null,
+    profile: profileResult.data || null,
+    user: userResult?.data || null,
   });
 }

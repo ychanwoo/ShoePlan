@@ -1,7 +1,6 @@
 "use client";
 
-import LogoImg from "@/assets/logo.svg";
-import Image from "next/image";
+import BrandLogo from "@/components/common/BrandLogo";
 import { StepNavigationProps } from "@/types/StepNavigationProps";
 import NextBtn from "../button/NextBtn";
 import PrevBtn from "../button/PrevBtn";
@@ -79,13 +78,7 @@ export default function StepTwoPage({ onNext, onPrev }: StepNavigationProps) {
   return (
     <>
       <div>
-        <Image
-          src={LogoImg}
-          alt="ShoePlan"
-          width={100}
-          height={100}
-          className="ml-3"
-        />
+        <BrandLogo size={100} className="ml-3" />
       </div>
 
       <div className="text-[#CBD5E1] flex gap-x-5 text-xl ml-7 mt-5 mb-10">
