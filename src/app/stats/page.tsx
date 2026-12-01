@@ -155,7 +155,7 @@ export default function StatsPage() {
 
       {/* Running modify */}
       <div className="space-y-5 pt-10 h-[calc(100dvh-11vh)] overflow-y-auto">
-        <div className="bg-[#242E35] w-75 mx-auto py-5 rounded-2xl shadow-lg">
+        <div className="shoeplan-card bg-[#242E35] w-75 mx-auto py-5 rounded-2xl">
           <div className="flex items-center gap-2 px-5 mb-5">
             <div className="w-1.5 h-5 bg-[#1E7F4F] rounded-full"></div>
             <h2 className="text-white text-lg font-semibold tracking-wide">
@@ -210,7 +210,7 @@ export default function StatsPage() {
         </div>
 
         {/* Running shoe */}
-        <div className="bg-[#242E35] w-75 mx-auto py-5 rounded-2xl shadow-lg">
+        <div className="shoeplan-card bg-[#242E35] w-75 mx-auto py-5 rounded-2xl">
           <div className="flex items-center gap-2 px-5 mb-5">
             <div className="w-1.5 h-5 bg-[#1E7F4F] rounded-full"></div>
             <h2 className="text-white text-lg font-semibold tracking-wide">
@@ -262,7 +262,7 @@ export default function StatsPage() {
         </div>
 
         {/* Running status */}
-        <div className="text-[#CBD5E1] bg-[#242E35] shadow-lg w-75 mx-auto pt-5 pb-5 rounded-2xl font-light transition-all duration-300">
+        <div className="shoeplan-card text-[#CBD5E1] bg-[#242E35] w-75 mx-auto pt-5 pb-5 rounded-2xl font-light transition-all duration-300">
           <div className="flex items-center justify-between px-5 mb-4">
             <div className="flex items-center gap-2">
               <div className="w-1.5 h-5 bg-[#1E7F4F] rounded-full"></div>
@@ -455,7 +455,7 @@ export default function StatsPage() {
           onClick={closeModal}
         >
           <div
-            className="bg-[#242E35] w-80 rounded-2xl p-6 flex flex-col items-center shadow-xl transform transition-all"
+            className="shoeplan-card bg-[#242E35] w-80 rounded-2xl p-6 flex flex-col items-center shadow-xl transform transition-all"
             onClick={(e) => e.stopPropagation()}
           >
             <p className="text-[#CBD5E1] text-center font-medium mb-6 mt-2">

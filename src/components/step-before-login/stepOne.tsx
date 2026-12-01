@@ -89,7 +89,7 @@ export default function StepOnePage({ onNext }: StepNavigationProps) {
       <div>
         <Image
           src={LogoImg}
-          alt="Logo-image"
+          alt="ShoePlan"
           width={100}
           height={100}
           className="ml-3"
@@ -99,7 +99,8 @@ export default function StepOnePage({ onNext }: StepNavigationProps) {
       {/* Process */}
       <div className="text-[#CBD5E1] flex gap-x-5 text-xl ml-7 mt-5 mb-10">
         <h2>Process</h2>
-        <div>●○○○○</div>
+        <div aria-hidden="true">●○○○○</div>
+        <span className="sr-only">1단계 / 총 5단계</span>
       </div>
 
       {/* Height / Weight 설명 */}
@@ -112,7 +113,7 @@ export default function StepOnePage({ onNext }: StepNavigationProps) {
       {/* data input */}
       <div className="text-[#CBD5E1] mt-20 space-y-20">
         {/* Height */}
-        <div className="ml-7 flex items-center justify-between w-75">
+        <div className="ml-7 flex items-center justify-between gap-3 w-[calc(100%_-_3.5rem)] max-w-75">
           <span className="text-xl">Height</span>
 
           <button
@@ -125,7 +126,7 @@ export default function StepOnePage({ onNext }: StepNavigationProps) {
         </div>
 
         {/* Weight */}
-        <div className="ml-7 flex items-center justify-between w-75">
+        <div className="ml-7 flex items-center justify-between gap-3 w-[calc(100%_-_3.5rem)] max-w-75">
           <span className="text-xl">Weight</span>
 
           <button
@@ -139,7 +140,7 @@ export default function StepOnePage({ onNext }: StepNavigationProps) {
       </div>
 
       {/* Next 버튼 */}
-      <div className="absolute bottom-13 left-0 right-0 flex justify-end px-8">
+      <div className="shoeplan-step-actions flex justify-end px-8">
         <NextBtn onClick={handleNext}>Next →</NextBtn>
       </div>
 

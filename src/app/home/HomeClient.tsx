@@ -107,7 +107,7 @@ export default function HomeClient() {
         <div className="relative top-55 px-5 w-full max-w-95 mx-auto">
           <div className="flex flex-col gap-3">
             {/* 총 권장 수명 */}
-            <div className="flex items-center justify-between rounded-2xl bg-[#242E39] px-5 h-20 shadow-md">
+            <div className="shoeplan-card flex items-center justify-between rounded-2xl bg-[#242E39] px-5 h-20">
               <div className="flex items-center gap-2">
                 <div className="w-1.5 h-1.5 rounded-full bg-gray-500"></div>
                 <span className="text-[#94A3B8] text-sm font-medium tracking-wide">
@@ -116,7 +116,7 @@ export default function HomeClient() {
               </div>
 
               <div className="flex items-end gap-1">
-                <span className="text-white text-2xl font-bold tracking-tight">
+                <span className="text-white text-2xl font-bold tracking-tight tabular-nums">
                   {shoeLife.recommendedLife}
                 </span>
                 <span className="text-[#94A3B8] text-sm font-bold mb-0.5">
@@ -126,7 +126,7 @@ export default function HomeClient() {
             </div>
 
             {/* 남은 주행 거리 */}
-            <div className="flex items-center justify-between rounded-2xl bg-[#242E39] px-5 h-20 shadow-md relative overflow-hidden">
+            <div className="shoeplan-card flex items-center justify-between rounded-2xl bg-[#242E39] px-5 h-20 relative overflow-hidden">
               <div className="absolute right-0 top-0 w-24 h-full bg-[#1E7F4F]/10 blur-xl" />
 
               <div className="flex items-center gap-2 z-10">
@@ -137,7 +137,7 @@ export default function HomeClient() {
               </div>
 
               <div className="flex items-end gap-1 z-10">
-                <span className="text-2xl font-bold tracking-tight text-[#1E7F4F]">
+                <span className="text-2xl font-bold tracking-tight tabular-nums text-[#78c99e]">
                   {remainmingKm}
                 </span>
                 <span className="text-sm font-bold mb-0.5 text-[#1E7F4F]">

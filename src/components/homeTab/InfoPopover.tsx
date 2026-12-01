@@ -12,7 +12,7 @@ export function InfoPopover({ children }: InfoPopoverProps) {
   return (
     <Popover>
       <PopoverTrigger asChild>
-        <button aria-label="Info" className="cursor-pointer">
+        <button aria-label="러닝화 수명 안내" className="shoeplan-icon-button">
           {children}
         </button>
       </PopoverTrigger>

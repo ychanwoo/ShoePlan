@@ -48,13 +48,13 @@ export function OAuthCallbackClient({ provider }: { provider: MobileOauthProvide
   return (
     <main className="min-h-[100dvh] bg-[#2F3941] flex items-center justify-center px-6 text-[#CBD5E1]">
       {failure ? (
-        <section className="w-full max-w-[300px] text-center" aria-labelledby="login-error-title">
+        <section className="w-full max-w-[300px] text-center break-keep" aria-labelledby="login-error-title">
           <CircleAlert aria-hidden="true" className="mx-auto mb-6 h-9 w-9 text-[#94A3B8]" strokeWidth={1.5} />
           <div role="alert">
             <h1 id="login-error-title" className="text-xl font-semibold text-white">{messages[failure][0]}</h1>
             <p className="mt-3 whitespace-pre-line break-keep text-sm leading-6">{messages[failure][1]}</p>
           </div>
-          <div className="mt-9">
+          <div className="mt-7">
             {mobile ? <p className="text-sm leading-6">앱으로 돌아가 로그인을 다시 시작해 주세요.</p> : <div className="text-black [&>button]:w-full"><RetryButton /></div>}
             <Link href="/login" replace className="mt-5 inline-flex min-h-11 items-center text-sm underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-4">로그인 화면으로 돌아가기</Link>
           </div>

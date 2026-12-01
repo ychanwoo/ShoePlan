@@ -7,7 +7,7 @@ export default function PolicyPage() {
     <>
       <HeaderBar title="Privacy Policy" />
       <div className="pt-8 px-5 h-[calc(100dvh-11vh)] overflow-y-auto pb-28">
-        <div className="bg-[#242E35] w-full mx-auto py-6 px-5 rounded-2xl shadow-lg mb-6">
+        <div className="shoeplan-card bg-[#242E35] w-full mx-auto py-6 px-5 rounded-2xl mb-6">
           <p className="text-xs text-[#6B7280] mb-4">
             최종 수정일: 2026년 5월 25일
           </p>

@@ -13,12 +13,12 @@ export default function StepsPage() {
   const prev = () => setStep((s) => Math.max(s - 1, 1));
 
   return (
-    <>
+    <main className="shoeplan-onboarding">
       {step === 1 && <StepOnePage onNext={next} onPrev={prev} />}
       {step === 2 && <StepTwoPage onNext={next} onPrev={prev} />}
       {step === 3 && <StepThreePage onNext={next} onPrev={prev} />}
       {step === 4 && <StepFourPage onNext={next} onPrev={prev} />}
       {step === 5 && <StepFivePage onNext={next} onPrev={prev} />}
-    </>
+    </main>
   );
 }

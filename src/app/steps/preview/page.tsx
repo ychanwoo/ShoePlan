@@ -100,18 +100,18 @@ export default function PreviewPage() {
       <div>
         <Image
           src={LogoImg}
-          alt="Logo-image"
+          alt="ShoePlan"
           width={100}
           height={100}
           className="ml-3"
         />
       </div>
 
-      <div className="pb-10">
-        <div className="text-center relative top-10">
+      <div className="px-4 pb-10 pt-10">
+        <div className="text-center">
           <p className="text-[#CBD5E1] text-2xl">현재 러닝화 상태</p>
         </div>
-        <div className="relative top-15 px-4 w-full max-w-[320px] mx-auto">
+        <div className="mt-5 px-4 w-full max-w-[320px] mx-auto">
           <div
             className={`flex items-center justify-center py-3 rounded-2xl border ${
               isExceeded
@@ -121,13 +121,13 @@ export default function PreviewPage() {
           >
             <p className="text-[#CBD5E1] text-base font-medium flex items-center justify-center gap-1">
               {isExceeded ? (
-                <span className="text-rose-700 font-bold">
+                <span className="text-rose-300 font-bold">
                   권장 수명을 초과했습니다
                 </span>
               ) : (
                 <>
                   교체까지 약
-                  <span className="text-[#22c55e] text-2xl font-bold px-1 tracking-tight mb-1">
+                  <span className="text-[#8ad3ac] text-2xl font-bold px-1 tracking-tight mb-1">
                     {shoeLife?.remainingMonths}
                   </span>
                   <span>개월</span>
@@ -137,7 +137,7 @@ export default function PreviewPage() {
           </div>
         </div>
 
-        <div className="relative top-30 flex flex-col items-center px-4">
+        <div className="mt-14 flex flex-col items-center px-4">
           <p className="text-[#CBD5E1] text-center mb-6">
             당신의 러닝 스타일에 딱 맞는 러닝화 추천
           </p>
@@ -165,7 +165,7 @@ export default function PreviewPage() {
             </h3>
             <p className="text-[#CBD5E1] text-sm leading-relaxed">
               기존 러닝화 수명 관리부터 <br />
-              <span className="text-[#22c55e] font-bold">
+              <span className="text-[#8ad3ac] font-bold">
                 딱 맞는 러닝화 추천
               </span>
               까지 한 번에!
@@ -174,7 +174,7 @@ export default function PreviewPage() {
         </div>
 
         {/* Login CTA */}
-        <MainBtn href="/login" className="mx-auto relative top-45">
+        <MainBtn href="/login" className="mx-auto mt-12">
           3초 만에 시작하고 결과 보기 →
         </MainBtn>
       </div>

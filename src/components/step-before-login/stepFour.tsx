@@ -113,7 +113,7 @@ export default function StepFourPage({ onNext, onPrev }: StepNavigationProps) {
       <div>
         <Image
           src={LogoImg}
-          alt="Logo-image"
+          alt="ShoePlan"
           width={100}
           height={100}
           className="ml-3"
@@ -123,7 +123,8 @@ export default function StepFourPage({ onNext, onPrev }: StepNavigationProps) {
       {/* Process */}
       <div className="text-[#CBD5E1] flex gap-x-5 text-xl ml-7 mt-5 mb-10">
         <h2>Process</h2>
-        <div>●●●●○</div>
+        <div aria-hidden="true">●●●●○</div>
+        <span className="sr-only">4단계 / 총 5단계</span>
       </div>
 
       {/* Running Shoe Selection 설명 */}
@@ -135,19 +136,19 @@ export default function StepFourPage({ onNext, onPrev }: StepNavigationProps) {
 
       <div className="text-[#CBD5E1] mt-20 space-y-20">
         {/* Brand 선택 */}
-        <div className="ml-7 flex items-center justify-between w-75 text-[#CBD5E1]">
+        <div className="ml-7 flex items-center justify-between gap-3 w-[calc(100%_-_3.5rem)] max-w-75 text-[#CBD5E1]">
           <span className="text-xl">Brand</span>
           <button
             className="flex items-center gap-2 border-b border-[#CBD5E1] w-40 justify-center"
             onClick={() => setOpen("brand")}
           >
             <span>{value.brand || "Select"}</span>
-            <ChevronDown className="text-[#CBD5E1] relative left-5" />
+            <ChevronDown className="text-[#CBD5E1] shrink-0" />
           </button>
         </div>
 
         {/* Model 선택 */}
-        <div className="ml-7 flex items-center justify-between w-75 text-[#CBD5E1]">
+        <div className="ml-7 flex items-center justify-between gap-3 w-[calc(100%_-_3.5rem)] max-w-75 text-[#CBD5E1]">
           <span className="text-xl">Model</span>
           <button
             disabled={!value.brand}
@@ -155,13 +156,13 @@ export default function StepFourPage({ onNext, onPrev }: StepNavigationProps) {
             onClick={() => setOpen("model")}
           >
             <span>{value.model || "Select"}</span>
-            <ChevronDown className="text-[#CBD5E1] relative left-5" />
+            <ChevronDown className="text-[#CBD5E1] shrink-0" />
           </button>
         </div>
       </div>
 
       {/* 버튼 영역 - 화면 하단에 좌우 배치 */}
-      <div className="absolute bottom-13 left-0 right-0 flex justify-between px-8">
+      <div className="shoeplan-step-actions flex justify-between px-8">
         <PrevBtn onClick={onPrev}>← Prev</PrevBtn>
         <NextBtn onClick={handleNext}>Next →</NextBtn>
       </div>

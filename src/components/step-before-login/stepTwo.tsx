@@ -81,7 +81,7 @@ export default function StepTwoPage({ onNext, onPrev }: StepNavigationProps) {
       <div>
         <Image
           src={LogoImg}
-          alt="Logo-image"
+          alt="ShoePlan"
           width={100}
           height={100}
           className="ml-3"
@@ -90,7 +90,8 @@ export default function StepTwoPage({ onNext, onPrev }: StepNavigationProps) {
 
       <div className="text-[#CBD5E1] flex gap-x-5 text-xl ml-7 mt-5 mb-10">
         <h2>Process</h2>
-        <div>●●○○○</div>
+        <div aria-hidden="true">●●○○○</div>
+        <span className="sr-only">2단계 / 총 5단계</span>
       </div>
 
       <div className="text-[#CBD5E1] ml-7">
@@ -110,7 +111,7 @@ export default function StepTwoPage({ onNext, onPrev }: StepNavigationProps) {
               name="distance"
               checked={selected === option}
               onChange={() => handleSelect(option)}
-              className="w-5 h-5 accent-[#1E7F4F]"
+              className="w-5 h-5 accent-[#8ad3ac]"
             />
 
             <span className="flex items-center gap-2">
@@ -142,7 +143,7 @@ export default function StepTwoPage({ onNext, onPrev }: StepNavigationProps) {
         ))}
       </div>
 
-      <div className="absolute bottom-13 left-0 right-0 flex justify-between px-8">
+      <div className="shoeplan-step-actions flex justify-between px-8">
         <PrevBtn onClick={onPrev}>← Prev</PrevBtn>
         <NextBtn onClick={handleNext}>Next →</NextBtn>
       </div>

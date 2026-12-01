@@ -25,11 +25,6 @@ interface UserInfo {
   provider: string;
 }
 
-interface ProfileInfo {
-  runner_nickname: string | null;
-  motto: string | null;
-}
-
 const PROVIDER_ICONS: Record<string, StaticImageData | string> = {
   google: GoogleIcon,
   naver: NaverIcon,
@@ -44,7 +39,6 @@ export default function ProfilePage() {
   const [isLoading, setIsLoading] = useState(true);
   // user / userInfo
   const [userInfo, setUserInfo] = useState<UserInfo | null>(null);
-  const [profileInfo, setProfileInfo] = useState<ProfileInfo | null>(null);
   // running nickname and motto
   const [inputNickname, setInputNickname] = useState("");
   const [inputMotto, setInputMotto] = useState("");
@@ -62,7 +56,6 @@ export default function ProfilePage() {
 
         // * user_profile
         if (data.profile) {
-          setProfileInfo(data.profile);
           if (data.profile.runner_nickname)
             setInputNickname(data.profile.runner_nickname);
           if (data.profile.motto) setInputMotto(data.profile.motto);
@@ -96,8 +89,6 @@ export default function ProfilePage() {
 
       if (res.ok) {
         setToast("프로필이 저장되었습니다.");
-        // 저장 성공 시 현재 상태 업데이트
-        setProfileInfo(payload);
       } else {
         const errorData = await res.json();
         setToast(errorData.message || "저장에 실패했습니다.");
@@ -156,11 +147,11 @@ export default function ProfilePage() {
             <div className="w-16 h-16 rounded-full ml-7 bg-[#8FA68E] shrink-0" />
           )}
 
-          <div className="flex-1 font-extralight space-y-3 ml-7 mt-1">
+          <div className="min-w-0 flex-1 font-normal space-y-3 ml-7 mt-1">
             <p className="text-white">
               {userInfo?.nickname || defaultNickname}
             </p>
-            <p className="text-[#CBD5E1] text-sm">
+            <p className="text-[#CBD5E1] text-sm break-all">
               {userInfo?.email || "이메일 불러오기 일시적 오류"}
             </p>
           </div>
@@ -180,7 +171,7 @@ export default function ProfilePage() {
         <div className="h-px bg-[#242E35]" />
 
         {/* nickname */}
-        <div className="ml-10 space-y-5">
+        <div className="mx-8 sm:mx-10 space-y-5">
           <div className="text-[#CBD5E1] flex flex-col gap-y-2">
             <label htmlFor="nickname" className="text-sm font-light">
               Your Runner Nickname
@@ -191,7 +182,7 @@ export default function ProfilePage() {
               value={inputNickname}
               onChange={(e) => setInputNickname(e.target.value)}
               placeholder={defaultNickname}
-              className="bg-[#242E35] w-52.5 h-10 rounded-md text-[#CBD5E1] text-sm focus:outline-none text-center"
+              className="shoeplan-field w-52.5 max-w-full min-h-11 px-2 text-[#CBD5E1] text-center"
             />
           </div>
           {/* Motto */}
@@ -199,26 +190,22 @@ export default function ProfilePage() {
             <label htmlFor="motto" className="text-sm font-light">
               Your Motto
             </label>
-            <div className="flex items-end">
-              {/* 고정 박스 */}
-              <div className="bg-[#242E35] w-52.5 h-17.5 rounded-md flex items-center justify-center px-3">
-                <div
-                  contentEditable
-                  onInput={(e) =>
-                    setInputMotto(e.currentTarget.textContent || "")
-                  }
-                  suppressContentEditableWarning
-                  className="w-full text-center text-[#CBD5E1] text-sm outline-none wrap-break-words"
-                >
-                  {profileInfo?.motto || ""}
-                </div>
+            <div className="flex items-end justify-between gap-3">
+              <div className="shoeplan-field flex min-h-17.5 w-52.5 min-w-0 items-center p-2 focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-[#8ad3ac]">
+                <textarea
+                  id="motto"
+                  rows={1}
+                  value={inputMotto}
+                  onChange={(event) => setInputMotto(event.target.value)}
+                  className="w-full resize-none bg-transparent text-center leading-6 text-[#CBD5E1] [field-sizing:content]"
+                />
               </div>
 
               {/* 버튼 */}
               <button
                 onClick={handleSaveProfile}
                 disabled={isSaving}
-                className={`text-white h-7 w-14 rounded-2xl text-xs flex items-center justify-center shrink-0 ml-[10vw] min-[380px]:ml-[13vw] min-[420px]:ml-[17vw] min-[700px]:ml-[10vw] min-[1000px]:ml-[7vw] min-[1500px]:ml-[5vw] ${
+                className={`text-white min-h-11 min-w-14 rounded-xl text-sm flex items-center justify-center shrink-0 ${
                   isSaving
                     ? "bg-gray-500 cursor-not-allowed"
                     : "bg-[#1E7F4F] hover:bg-[#196e43]"
@@ -308,7 +295,7 @@ export default function ProfilePage() {
 
       {/* 로그아웃 토스트창 */}
       {toast && (
-        <div className="fixed bottom-24 left-1/2 -translate-x-1/2 z-99 animate-toast">
+        <div role="status" className="fixed bottom-24 left-1/2 -translate-x-1/2 z-99 animate-toast">
           <div className="flex items-center gap-3 bg-[#1B242C] text-white px-6 py-4 rounded-2xl shadow-2xl border border-[#242E35]">
             {/* 아이콘 */}
             <div className="w-6 h-6 flex items-center justify-center rounded-full bg-[#1E7F4F] text-sm">

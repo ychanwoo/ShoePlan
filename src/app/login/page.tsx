@@ -23,7 +23,7 @@ export default function LoginPage() {
         <div className="login-logo-wrap flex justify-center relative top-42">
           <Image
             src={LogoImg}
-            alt="Logo-image"
+            alt="ShoePlan"
             width={340}
             height={340}
             className="login-logo"
@@ -31,24 +31,24 @@ export default function LoginPage() {
         </div>
 
         <p className="login-subtitle text-[#CBD5E1] text-sm text-center relative top-45">
-          1분만에 로그인 하기
+          1분 만에 로그인하기
         </p>
 
         <div className="login-buttons space-y-6 relative w-full mt-[clamp(12rem,26vh,15rem)]">
           {/* 카카오 */}
-          <div className="relative w-75 mx-auto">
+          <div className="relative w-75 max-w-[calc(100%_-_2rem)] mx-auto">
             {lastLoggedIn === "kakao" && <RecentLoginBubble />}
             <KakaoLoginBtn />
           </div>
 
           {/* 구글 */}
-          <div className="relative w-75 mx-auto">
+          <div className="relative w-75 max-w-[calc(100%_-_2rem)] mx-auto">
             {lastLoggedIn === "google" && <RecentLoginBubble />}
             <GoogleLoginBtn />
           </div>
 
           {/* 네이버 */}
-          <div className="relative w-75 mx-auto">
+          <div className="relative w-75 max-w-[calc(100%_-_2rem)] mx-auto">
             {lastLoggedIn === "naver" && <RecentLoginBubble />}
             <NaverLoginBtn />
           </div>
