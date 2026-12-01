@@ -14,7 +14,7 @@ export default async function GoogleCallbackPage({
 
   return (
     <Suspense fallback={<Loading />}>
-      <OAuthCallbackClient failureMessage="구글 로그인 실패" provider="google" />
+      <OAuthCallbackClient provider="google" />
     </Suspense>
   );
 }

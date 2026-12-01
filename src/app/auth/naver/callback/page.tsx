@@ -14,7 +14,7 @@ export default async function NaverCallbackPage({
 
   return (
     <Suspense fallback={<Loading />}>
-      <OAuthCallbackClient failureMessage="네이버 로그인 실패" provider="naver" />
+      <OAuthCallbackClient provider="naver" />
     </Suspense>
   );
 }

@@ -14,7 +14,7 @@ export default async function KakaoCallbackPage({
 
   return (
     <Suspense fallback={<Loading />}>
-      <OAuthCallbackClient failureMessage="카카오 로그인 실패" provider="kakao" />
+      <OAuthCallbackClient provider="kakao" />
     </Suspense>
   );
 }
