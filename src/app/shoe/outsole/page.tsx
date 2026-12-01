@@ -302,7 +302,7 @@ export default function OutsolePage() {
     return (
       <div className="flex h-screen flex-col items-center justify-center bg-[#2F3941] text-[#CBD5E1]">
         <div className="mb-4 h-10 w-10 animate-spin rounded-full border-4 border-[#1E7F4F] border-t-transparent" />
-        <p className="animate-pulse">아웃솔 마모 패턴을 분석 중입니다...</p>
+        <p role="status">아웃솔 마모 패턴을 분석 중이에요…</p>
       </div>
     );
   }
@@ -315,7 +315,7 @@ export default function OutsolePage() {
 
       <div className="h-[calc(100vh-11vh)] overflow-y-auto px-5 pt-5 pb-32">
         <div className="mx-auto flex w-full max-w-92.5 flex-col gap-4">
-          <section className="rounded-2xl bg-[#242E35] p-4 text-[#CBD5E1] shadow-lg">
+          <section className="shoeplan-card rounded-2xl bg-[#242E35] p-4 text-[#CBD5E1]">
             <p className="text-xs text-[#94A3B8]">Outsole Check</p>
             <h1 className="mt-2 text-lg font-bold text-white">
               좌우 아웃솔을 정밀 분석해요
@@ -432,7 +432,7 @@ function UploadCard({
   upload: UploadState;
 }) {
   return (
-    <section className="rounded-2xl bg-[#242E35] p-4 text-[#CBD5E1] shadow-lg">
+    <section className="shoeplan-card rounded-2xl bg-[#242E35] p-4 text-[#CBD5E1]">
       <div className="mb-3 flex items-center justify-between">
         <div>
           <p className="text-xs text-[#94A3B8]">Required</p>

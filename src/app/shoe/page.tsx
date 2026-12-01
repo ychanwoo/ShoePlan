@@ -7,7 +7,7 @@ import { Activity, BarChart3, ShieldCheck, TrendingUpDown } from "lucide-react";
 import { useRouter } from "next/navigation";
 import type { ReactNode } from "react";
 import { useEffect, useMemo, useState } from "react";
-import { Autoplay, Pagination } from "swiper/modules";
+import { A11y, Keyboard, Pagination } from "swiper/modules";
 import { Swiper, SwiperSlide } from "swiper/react";
 
 import "swiper/css";
@@ -116,10 +116,10 @@ export default function ShoePage() {
 
         <div className="mt-4">
           <Swiper
-            autoplay={{ delay: 2600, disableOnInteraction: false }}
             className="shoe-insight-swiper"
             loop
-            modules={[Pagination, Autoplay]}
+            modules={[Pagination, A11y, Keyboard]}
+            keyboard={{ enabled: true }}
             pagination={{ clickable: true }}
             slidesPerView={1}
             spaceBetween={16}
@@ -228,7 +228,7 @@ export default function ShoePage() {
           </Swiper>
         </div>
 
-        <div className="mx-auto mt-5 h-40 w-92.5 rounded-2xl bg-[#242E35] text-[#CBD5E1]">
+        <div className="shoeplan-card mx-auto mt-5 h-40 w-[calc(100%_-_2rem)] max-w-92.5 rounded-2xl bg-[#242E35] text-[#CBD5E1]">
           <div className="ml-4 flex gap-x-2 pt-5">
             <TrendingUpDown />
             <h2 className="text-xl">Trend Insight</h2>
@@ -264,11 +264,9 @@ export default function ShoePage() {
 
           <div className="grid grid-cols-2 gap-3">
             <button
-              className="group relative overflow-hidden rounded-[24px] bg-linear-to-br from-[#1E7F4F] to-[#16643D] p-4 text-left text-white shadow-[0_10px_30px_rgba(0,0,0,0.18)] transition active:scale-[0.98] hover:from-[#1a7247] hover:to-[#135836]"
+              className="group relative overflow-hidden rounded-2xl bg-linear-to-br from-[#1E7F4F] to-[#16643D] p-4 text-left text-white shadow-[0_10px_30px_rgba(0,0,0,0.18)] transition active:scale-[0.98] hover:from-[#1a7247] hover:to-[#135836]"
               onClick={() => router.push("/shoe/outsole")}
             >
-              <div className="absolute -top-6 -right-6 h-20 w-20 rounded-full bg-white/10 blur-2xl transition group-hover:scale-110" />
-              <div className="absolute bottom-0 left-0 h-0.5 w-0 bg-white/70 transition-all duration-300 group-hover:w-full" />
 
               <div className="relative flex h-32 flex-col justify-between">
                 <div>
@@ -284,7 +282,7 @@ export default function ShoePage() {
                 </div>
 
                 <div className="flex items-end justify-between">
-                  <span className="text-[11px] text-white/55">
+                  <span className="text-[11px] text-white/85">
                     Outsole Check
                   </span>
                   <span className="text-sm font-medium text-white/90 transition group-hover:translate-x-1">
@@ -295,11 +293,9 @@ export default function ShoePage() {
             </button>
 
             <button
-              className="group relative overflow-hidden rounded-[24px] border border-white/8 bg-[#27323A] p-4 text-left text-white shadow-[0_10px_30px_rgba(0,0,0,0.14)] transition active:scale-[0.98] hover:border-white/15 hover:bg-[#2d3942]"
+              className="group relative overflow-hidden rounded-2xl border border-white/8 bg-[#27323A] p-4 text-left text-white shadow-[0_10px_30px_rgba(0,0,0,0.14)] transition active:scale-[0.98] hover:border-white/15 hover:bg-[#2d3942]"
               onClick={() => router.push("/shoe/recommend")}
             >
-              <div className="absolute -top-6 -right-6 h-20 w-20 rounded-full bg-white/8 blur-2xl transition group-hover:scale-110" />
-              <div className="absolute bottom-0 left-0 h-0.5 w-0 bg-white/50 transition-all duration-300 group-hover:w-full" />
 
               <div className="relative flex h-32 flex-col justify-between">
                 <div>
@@ -315,7 +311,7 @@ export default function ShoePage() {
                 </div>
 
                 <div className="flex items-end justify-between">
-                  <span className="text-[11px] text-white/55">Trend Pick</span>
+                  <span className="text-[11px] text-white/85">Trend Pick</span>
                   <span className="text-sm font-medium text-white/90 transition group-hover:translate-x-1">
                     →
                   </span>
@@ -342,7 +338,7 @@ function MetricBox({ label, value }: { label: string; value: string }) {
 
 function InsightSlide({ children }: { children: ReactNode }) {
   return (
-    <section className="mx-auto h-43 w-92.5 overflow-hidden rounded-2xl bg-[#242E35] p-4 text-[#CBD5E1] shadow-lg">
+    <section className="shoeplan-card mx-auto h-43 w-[calc(100%_-_2rem)] max-w-92.5 overflow-hidden rounded-2xl bg-[#242E35] p-4 text-[#CBD5E1]">
       {children}
     </section>
   );

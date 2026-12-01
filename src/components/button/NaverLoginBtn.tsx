@@ -20,12 +20,12 @@ export function NaverLoginBtn() {
     <button
       type="button"
       onClick={handleLogin}
-      className="relative flex items-center w-75 h-11.25 rounded-xl mx-auto bg-[#05AC4F] text-white"
+      className="relative flex items-center w-75 max-w-full h-11.25 rounded-xl mx-auto bg-[#05AC4F] text-white"
     >
       <span className="absolute left-8 flex items-center justify-center">
         <NaverIcon />
       </span>
-      <span className="font-light relative left-24">Login with Naver</span>
+      <span className="font-normal relative left-24">Login with Naver</span>
     </button>
   );
 }

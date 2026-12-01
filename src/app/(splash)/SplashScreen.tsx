@@ -35,7 +35,7 @@ export default function SplashScreen() {
     <div className="min-h-screen flex justify-center">
       <Image
         src={LogoImg}
-        alt="Logo-image"
+        alt="ShoePlan"
         width={300}
         height={300}
         className="animate-fade-scale"

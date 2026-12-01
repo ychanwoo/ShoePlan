@@ -97,9 +97,9 @@ export default function ResultPage() {
 
   if (isLoading) {
     return (
-      <div className="h-screen bg-[#2F3941] flex flex-col items-center justify-center text-[#CBD5E1]">
+      <div role="status" className="min-h-dvh bg-[#2F3941] flex flex-col items-center justify-center text-[#CBD5E1]">
         <div className="w-10 h-10 border-4 border-[#1E7F4F] border-t-transparent rounded-full animate-spin mb-4"></div>
-        <p className="animate-pulse">유저 데이터를 분석 중입니다...</p>
+        <p className="animate-pulse">러닝화 추천을 준비하고 있어요…</p>
       </div>
     );
   }
@@ -160,16 +160,16 @@ export default function ResultPage() {
         {/* Why this shoe */}
         <div className="text-[#CBD5E1] pt-5">
           <h2 className="font-semibold pl-5 pb-1">🧠 Why this shoe?</h2>
-          <div className="bg-[#242E35] w-100 h-30 rounded-2xl mx-auto mt-1">
-            <p className="text-sm px-5 pt-7">{reasonText}</p>
+          <div className="shoeplan-card bg-[#242E35] mx-4 rounded-2xl mt-2">
+            <p className="text-sm leading-relaxed p-4">{reasonText}</p>
           </div>
         </div>
         {/* Picks */}
         <div className="text-[#CBD5E1] pt-5">
           <h2 className="pl-5 font-semibold">🥈 Alternative Picks</h2>
-          <div className="flex justify-center gap-x-15 mt-5">
+          <div className="grid grid-cols-2 gap-3 px-4 mt-5">
             {alternatives.map((alt) => (
-              <div key={alt.id} className="flex-col text-center w-35">
+              <div key={alt.id} className="min-w-0 text-center">
                 <div className="flex justify-center h-25 items-center mb-2">
                   <Image
                     src={alt.image}
@@ -180,7 +180,7 @@ export default function ResultPage() {
                   />
                 </div>
                 {/* 신발 이름 길면 줄바꿈 */}
-                <p className="text-sm font-medium pt-3 whitespace-nowrap">
+                <p className="text-sm font-medium pt-3 break-words">
                   {alt.name}
                 </p>
                 <p className="text-[#5e967a] text-xs">{alt.tags[0]} 중심</p>
@@ -189,17 +189,17 @@ export default function ResultPage() {
           </div>
         </div>
         {/* buttons */}
-        <div className="flex justify-center gap-x-20 pt-5">
+        <div className="flex flex-wrap justify-center gap-3 px-4 pt-5">
           <button
             onClick={shareToKakao}
-            className="text-white text-sm w-29 h-8.75 rounded-2xl bg-[#6B7280] flex items-center justify-center hover:bg-[#6b7280cc]"
+            className="text-white text-sm min-w-29 min-h-11 rounded-2xl bg-[#6B7280] flex items-center justify-center hover:bg-[#6b7280cc]"
           >
             <Share size={15} className="mr-1" />
             Share
           </button>
           <Link
             href="/home"
-            className="text-white text-sm font-light w-29 h-8.75 rounded-2xl bg-[#1E7F4F] flex items-center justify-center hover:bg-[#196e43]"
+            className="text-white text-sm font-light min-w-29 min-h-11 rounded-2xl bg-[#1E7F4F] flex items-center justify-center hover:bg-[#196e43]"
           >
             Go to Home
           </Link>

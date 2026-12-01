@@ -59,7 +59,7 @@ export default function StepFivePage({ onNext, onPrev }: StepNavigationProps) {
       <div>
         <Image
           src={LogoImg}
-          alt="Logo-image"
+          alt="ShoePlan"
           width={100}
           height={100}
           className="ml-3"
@@ -69,7 +69,8 @@ export default function StepFivePage({ onNext, onPrev }: StepNavigationProps) {
       {/* Process */}
       <div className="text-[#CBD5E1] flex gap-x-5 text-xl ml-7 mt-5 mb-10">
         <h2>Process</h2>
-        <div>●●●●●</div>
+        <div aria-hidden="true">●●●●●</div>
+        <span className="sr-only">5단계 / 총 5단계</span>
       </div>
 
       {/* Shoe Age 설명 */}
@@ -91,7 +92,7 @@ export default function StepFivePage({ onNext, onPrev }: StepNavigationProps) {
               name="type"
               checked={selected === option}
               onChange={() => handleSelect(option)}
-              className="w-5 h-5 accent-[#1E7F4F]"
+              className="w-5 h-5 accent-[#8ad3ac]"
             />
 
             <span className="flex items-center gap-2">{option}</span>
@@ -100,7 +101,7 @@ export default function StepFivePage({ onNext, onPrev }: StepNavigationProps) {
       </div>
 
       {/* 버튼 영역 - 화면 하단에 좌우 배치 */}
-      <div className="absolute bottom-13 left-0 right-0 flex justify-between px-8">
+      <div className="shoeplan-step-actions flex justify-between px-8">
         <PrevBtn onClick={onPrev}>← Prev</PrevBtn>
         <NextBtn onClick={handleNext}>결과보기</NextBtn>
       </div>

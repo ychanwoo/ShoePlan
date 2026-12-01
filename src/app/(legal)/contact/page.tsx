@@ -9,7 +9,7 @@ export default function ContactPage() {
       <HeaderBar title="Contact Us" />
       <div className="pt-8 px-5 h-[calc(100dvh-11vh)] overflow-y-auto pb-28 space-y-5">
         {/* 인사말 카드 */}
-        <div className="bg-[#242E35] w-full mx-auto py-6 px-5 rounded-2xl shadow-lg text-center">
+        <div className="shoeplan-card bg-[#242E35] w-full mx-auto py-6 px-5 rounded-2xl text-center">
           <p className="text-xs text-[#6B7280] mb-4">
             최종 수정일: 2026년 5월 25일
           </p>
@@ -26,7 +26,7 @@ export default function ContactPage() {
         </div>
 
         {/* 이메일 문의 버튼 카드 */}
-        <div className="bg-[#242E35] w-full mx-auto p-2 rounded-2xl shadow-lg">
+        <div className="shoeplan-card bg-[#242E35] w-full mx-auto p-2 rounded-2xl">
           <a
             href="mailto:wooych4931@gmail.com"
             className="flex items-center justify-between bg-[#1B242C] p-4 rounded-xl hover:border-[#1E7F4F] border border-transparent transition-colors"

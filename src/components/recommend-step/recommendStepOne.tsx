@@ -36,7 +36,7 @@ export default function RecommendStepOnePage({ onNext, onSelect }: Props) {
 
   return (
     <>
-      <div className="pt-5 pb-25 h-[calc(100vh-11vh)] overflow-y-auto">
+      <div className="pt-5 pb-25 h-[calc(100dvh-11vh)] overflow-y-auto">
         <p className="text-center text-[#CBD5E1] text-sm pt-10">
           러닝 스타일에 맞는 추천을 위해 몇 가지만 선택해 주세요
         </p>
@@ -64,7 +64,7 @@ export default function RecommendStepOnePage({ onNext, onSelect }: Props) {
                 name="type"
                 checked={selected === option}
                 onChange={() => setSelected(option)}
-                className="w-5 h-5 accent-[#1E7F4F]"
+                className="w-5 h-5 accent-[#8ad3ac]"
               />
 
               <span className="flex items-center gap-2">{option}</span>

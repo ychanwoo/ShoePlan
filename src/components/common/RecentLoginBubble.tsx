@@ -1,6 +1,6 @@
 export default function RecentLoginBubble() {
   return (
-    <div className="absolute z-10 left-60 -top-5 flex flex-col items-center animate-bounce pointer-events-none">
+    <div className="absolute z-10 right-0 -top-5 flex flex-col items-center pointer-events-none">
       {/* 말풍선 몸통 */}
       <div className="bg-[#1B242C] border border-[#242E35] shadow-xl text-white text-xs font-semibold py-2 px-4 rounded-xl whitespace-nowrap">
         최근 로그인

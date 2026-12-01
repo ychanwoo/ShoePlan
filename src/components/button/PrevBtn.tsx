@@ -6,7 +6,8 @@ interface PrevBtnProps {
 export default function PrevBtn({ children, onClick }: PrevBtnProps) {
   return (
     <button
-      className="text-white text-sm w-20 h-8.75 rounded-2xl bg-[#6B7280] flex items-center justify-center hover:bg-[#6b7280cc]"
+      type="button"
+      className="text-white text-sm min-w-20 min-h-11 rounded-2xl bg-[#6B7280] flex items-center justify-center hover:bg-[#6b7280cc]"
       onClick={onClick}
     >
       {children}

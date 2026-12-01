@@ -46,7 +46,7 @@ function FootResultCard({
   const copy = OUTSOLE_RESULT_COPY[result.className];
 
   return (
-    <section className="rounded-2xl bg-[#242E35] p-4 shadow-lg">
+    <section className="shoeplan-card rounded-2xl bg-[#242E35] p-4">
       {imageUrl ? (
         <div className="mb-4 overflow-hidden rounded-2xl bg-[#1B242C]">
           {/* Uploaded outsole image from Supabase Storage. */}
@@ -145,7 +145,7 @@ export default function OutsoleResultPage() {
           <AlertTriangle className="text-[#94A3B8]" size={34} />
           <p className="text-white">결과를 불러올 수 없습니다.</p>
           <Link
-            className="flex h-9 min-w-29 items-center justify-center rounded-2xl bg-[#1E7F4F] px-5 text-sm text-white"
+            className="flex min-h-11 min-w-29 items-center justify-center rounded-2xl bg-[#1E7F4F] px-5 text-sm text-white"
             href="/shoe/outsole"
           >
             다시 분석하기
@@ -204,9 +204,9 @@ export default function OutsoleResultPage() {
             title="오른쪽 신발"
           />
 
-          <div className="mx-auto flex w-full max-w-74 justify-between pt-2">
+          <div className="mx-auto flex w-full max-w-74 flex-wrap justify-center gap-3 pt-2">
             <button
-              className="flex h-8.75 min-w-29 items-center justify-center rounded-2xl bg-[#6B7280] px-4 text-sm text-white hover:bg-[#6b7280cc]"
+              className="flex min-h-11 min-w-29 items-center justify-center rounded-2xl bg-[#6B7280] px-4 text-sm text-white hover:bg-[#6b7280cc]"
               onClick={shareToKakao}
               type="button"
             >
@@ -214,7 +214,7 @@ export default function OutsoleResultPage() {
               Share
             </button>
             <Link
-              className="flex h-8.75 min-w-29 items-center justify-center rounded-2xl bg-[#1E7F4F] px-4 text-sm font-light text-white hover:bg-[#196e43]"
+              className="flex min-h-11 min-w-29 items-center justify-center rounded-2xl bg-[#1E7F4F] px-4 text-sm font-light text-white hover:bg-[#196e43]"
               href="/home"
             >
               <House className="mr-1" size={15} />
