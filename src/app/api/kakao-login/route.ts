@@ -1,3 +1,4 @@
+import { getOAuthRedirectUri } from "@/lib/oauthConfig";
 import { NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
 
@@ -14,7 +15,7 @@ export async function POST(req: Request) {
     params.append("grant_type", "authorization_code");
     params.append("client_id", process.env.NEXT_PUBLIC_KAKAO_CLIENT_ID!);
     params.append("client_secret", process.env.KAKAO_CLIENT_SECRET!);
-    params.append("redirect_uri", process.env.NEXT_PUBLIC_KAKAO_REDIRECT_URI!);
+    params.append("redirect_uri", getOAuthRedirectUri("kakao"));
     params.append("code", code);
 
     const tokenRes = await fetch("https://kauth.kakao.com/oauth/token", {

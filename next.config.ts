@@ -6,6 +6,14 @@ const nextConfig: NextConfig = {
   outputFileTracingIncludes: {
     "/api/outsole/analyze": ["./models/best.onnx"],
   },
+  async redirects() {
+    return ["shoeplan.run", "www.shoeplan.run"].map((host) => ({
+      source: "/:path*",
+      has: [{ type: "host" as const, value: host }],
+      destination: "https://shoeplan.vercel.app/:path*",
+      permanent: true,
+    }));
+  },
   images: {
     remotePatterns: [
       {

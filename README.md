@@ -1,5 +1,10 @@
 # ShoePlan
 
+Production website: https://shoeplan.vercel.app
+
+OAuth, provider-console settings, and deployment verification:
+[Domain migration guide](docs/domain-migration.md).
+
 러닝화의 누적 주행거리와 아웃솔 마모 패턴을 함께 관리하는 러닝화 케어 서비스입니다.
 
 ShoePlan은 사용자가 등록한 러닝화 정보를 기반으로 교체 시점과 남은 주행거리를 안내하고, 왼발/오른발 아웃솔 이미지를 AI 모델로 분석해 마모 유형과 러닝화 유형 피드백을 제공합니다.

@@ -2,8 +2,10 @@ import "@/styles/globals.css";
 import MobileFrame from "@/components/common/MobileFrame";
 import { Viewport } from "next";
 import Image from "next/image";
+import { SITE_ORIGIN } from "@/lib/oauthConfig";
 
 export const metadata = {
+  metadataBase: new URL(SITE_ORIGIN),
   title: "ShoePlan",
   description: "Personalized Running Shoe life cycle management",
   icons: {
@@ -44,7 +46,7 @@ export default function RootLayout({
               <Image
                 width={128}
                 height={128}
-                src="/shoeplan-qr.jpg"
+                src="/shoeplan-qr.svg"
                 alt="ShoePlan App QR Code"
                 className="w-32 h-32 object-cover rounded-xl"
               />
