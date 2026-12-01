@@ -27,7 +27,11 @@ export function isMobileOauthState(
 ) {
   if (!state) return false;
   if (state.source !== "shoeplan-app") return false;
-  if (!state.appRedirect?.startsWith("shoeplanexpo://auth-callback")) {
+  if (typeof state.appRedirect !== "string") return false;
+  try {
+    const url = new URL(state.appRedirect);
+    if (url.protocol !== "shoeplanexpo:" || url.hostname !== "auth-callback" || url.username || url.password || url.port || (url.pathname && url.pathname !== "/")) return false;
+  } catch {
     return false;
   }
   if (provider && state.provider !== provider) return false;
