@@ -1,16 +1,14 @@
-import { getWebSession } from "@/lib/webAuth";
+import { getWebSession, privateResponseHeaders } from "@/lib/webAuth";
 import { NextResponse } from "next/server";
-import { createClient } from "@supabase/supabase-js";
+import { newOutsolePaths, OUTSOLE_BUCKET, outsoleSupabase } from "@/lib/outsoleStorage";
 import {
   FootAnalysisResult,
-  OutsoleAnalysisResult,
   OutsoleClass,
 } from "@/lib/outsoleAnalysis";
 
 export const runtime = "nodejs";
 export const maxDuration = 60;
 
-const BUCKET_NAME = "outsole-images";
 const MAX_IMAGE_BYTES = 10 * 1024 * 1024;
 const MODEL_API_URL = process.env.OUTSOLE_MODEL_API_URL;
 const OUTSOLE_CLASSES = new Set<OutsoleClass>([
@@ -20,25 +18,6 @@ const OUTSOLE_CLASSES = new Set<OutsoleClass>([
   "outside",
   "unknown",
 ]);
-
-const supabase = createClient(
-  process.env.NEXT_PUBLIC_SUPABASE_URL!,
-  process.env.SUPABASE_SERVICE_ROLE_KEY!,
-);
-
-function sanitizePathPart(value: string) {
-  return value.replace(/[^a-zA-Z0-9_-]/g, "_");
-}
-
-function getExtension(fileName: string, contentType: string) {
-  const fromName = fileName.split(".").pop()?.toLowerCase();
-  if (fromName && fromName.length <= 5) return fromName;
-
-  if (contentType.includes("png")) return "png";
-  if (contentType.includes("webp")) return "webp";
-
-  return "jpg";
-}
 
 async function analyzeWithModelServer(
   imageBuffer: Buffer,
@@ -131,21 +110,17 @@ export async function POST(req: Request) {
       analyzeWithModelServer(rightImageBuffer, rightImage),
     ]);
     const updatedAt = new Date().toISOString();
-    const safeOauthId = sanitizePathPart(oauthId);
-    const leftStoragePath = `${safeOauthId}/left-outsole-${Date.now()}.${getExtension(leftImage.name, leftImage.type)}`;
-    const rightStoragePath = `${safeOauthId}/right-outsole-${Date.now()}.${getExtension(rightImage.name, rightImage.type)}`;
-
+    const paths = newOutsolePaths(oauthId, leftImage.type, rightImage.type);
+    const bucket = outsoleSupabase.storage.from(OUTSOLE_BUCKET);
     const [leftUpload, rightUpload] = await Promise.all([
-      supabase.storage.from(BUCKET_NAME).upload(leftStoragePath, leftImageBuffer, {
+      bucket.upload(paths.left, leftImageBuffer, {
         contentType: leftImage.type || "image/jpeg",
-        upsert: true,
+        cacheControl: "0",
       }),
-      supabase.storage
-        .from(BUCKET_NAME)
-        .upload(rightStoragePath, rightImageBuffer, {
-          contentType: rightImage.type || "image/jpeg",
-          upsert: true,
-        }),
+      bucket.upload(paths.right, rightImageBuffer, {
+        contentType: rightImage.type || "image/jpeg",
+        cacheControl: "0",
+      }),
     ]);
 
     if (leftUpload.error || rightUpload.error) {
@@ -159,32 +134,17 @@ export async function POST(req: Request) {
       );
     }
 
-    const { data: leftPublicUrlData } = supabase.storage
-      .from(BUCKET_NAME)
-      .getPublicUrl(leftStoragePath);
-    const { data: rightPublicUrlData } = supabase.storage
-      .from(BUCKET_NAME)
-      .getPublicUrl(rightStoragePath);
-
-    const result: OutsoleAnalysisResult = {
-      leftImageUrl: leftPublicUrlData.publicUrl,
-      rightImageUrl: rightPublicUrlData.publicUrl,
-      left,
-      right,
-      updatedAt,
-    };
-
-    const { error: upsertError } = await supabase
+    const { error: upsertError } = await outsoleSupabase
       .from("outsole_analysis")
       .upsert(
         {
           oauth_id: oauthId,
-          left_image_url: result.leftImageUrl,
-          right_image_url: result.rightImageUrl,
-          left_class: result.left.className,
-          left_confidence: result.left.confidence,
-          right_class: result.right.className,
-          right_confidence: result.right.confidence,
+          left_image_url: paths.left,
+          right_image_url: paths.right,
+          left_class: left.className,
+          left_confidence: left.confidence,
+          right_class: right.className,
+          right_confidence: right.confidence,
           updated_at: updatedAt,
         },
         { onConflict: "oauth_id" },
@@ -198,7 +158,7 @@ export async function POST(req: Request) {
       );
     }
 
-    return NextResponse.json({ result });
+    return NextResponse.json({ success: true }, { headers: privateResponseHeaders });
   } catch (error) {
     console.error("Outsole analyze error:", error);
     return NextResponse.json(
