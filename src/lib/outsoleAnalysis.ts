@@ -60,3 +60,14 @@ export const OUTSOLE_RESULT_COPY: Record<
       "발의 안쪽 지지력을 보완할 수 있는 안정화 또는 서포트형 러닝화를 고려해보세요.",
   },
 };
+
+
+export function clearLegacyOutsoleResult() {
+  for (const storage of ["sessionStorage", "localStorage"] as const) {
+    try {
+      window[storage].removeItem("shoeplan:outsole-latest-result");
+    } catch {
+      // Storage may be disabled. The current app never reads this key.
+    }
+  }
+}

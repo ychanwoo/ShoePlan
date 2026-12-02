@@ -1,20 +1,21 @@
 "use client";
 
 import HeaderBar from "@/components/common/HeaderBar";
+import Loading from "@/components/common/Loading";
 import TabBar from "@/components/common/TabBar";
 import {
-  FootAnalysisResult,
+  clearLegacyOutsoleResult,
+  type FootAnalysisResult,
   OUTSOLE_CLASS_LABEL,
   OUTSOLE_RESULT_COPY,
-  OutsoleAnalysisResult,
+  type OutsoleAnalysisResult,
 } from "@/lib/outsoleAnalysis";
-import { KakaoShareParams } from "@/types/kakaoShareParams";
+import { buildOutsoleShare } from "@/lib/outsoleShare";
+import type { KakaoShareParams } from "@/types/kakaoShareParams";
 import { AlertTriangle, House, Share, Sparkles } from "lucide-react";
 import Link from "next/link";
 import Script from "next/script";
-import { useEffect, useState } from "react";
-
-const LATEST_RESULT_KEY = "shoeplan:outsole-latest-result";
+import { useEffect, useRef, useState } from "react";
 
 declare global {
   interface Window {
@@ -36,18 +37,23 @@ function formatConfidence(confidence: number | null) {
 
 function FootResultCard({
   imageUrl,
+  onPhotoError,
+  onPhotoRetry,
   result,
   title,
 }: {
   imageUrl: string | null;
+  onPhotoError: () => void;
+  onPhotoRetry: () => void;
   result: FootAnalysisResult;
   title: string;
 }) {
+  const [photoFailed, setPhotoFailed] = useState(false);
   const copy = OUTSOLE_RESULT_COPY[result.className];
 
   return (
     <section className="shoeplan-card rounded-2xl bg-[#242E35] p-4">
-      {imageUrl ? (
+      {imageUrl && !photoFailed ? (
         <div className="mb-4 overflow-hidden rounded-2xl bg-[#1B242C]">
           {/* Uploaded outsole image from Supabase Storage. */}
           {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -55,9 +61,18 @@ function FootResultCard({
             alt={`${title} 아웃솔 이미지`}
             className="h-52 w-full object-cover"
             src={imageUrl}
+            referrerPolicy="no-referrer"
+            onError={() => {
+              setPhotoFailed(true);
+              onPhotoError();
+            }}
           />
         </div>
-      ) : null}
+      ) : (
+        <button type="button" onClick={onPhotoRetry} className="mb-4 block min-h-10 text-sm text-[#CBD5E1] underline underline-offset-4">
+          {title} 사진 다시 불러오기
+        </button>
+      )}
       <div className="flex items-start justify-between gap-3">
         <div>
           <p className="text-xs text-[#94A3B8]">{title}</p>
@@ -87,55 +102,63 @@ export default function OutsoleResultPage() {
   const [result, setResult] = useState<OutsoleAnalysisResult | null>(null);
   const [isKakaoLoaded, setIsKakaoLoaded] = useState(false);
 
-  useEffect(() => {
-    const latest =
-      window.sessionStorage.getItem(LATEST_RESULT_KEY) ??
-      window.localStorage.getItem(LATEST_RESULT_KEY);
+  const [requestNumber, setRequestNumber] = useState(0);
+  const [completedRequest, setCompletedRequest] = useState(-1);
+  const [error, setError] = useState("");
+  const autoRefreshUsed = useRef(false);
 
-    if (latest) {
-      setResult(JSON.parse(latest) as OutsoleAnalysisResult);
-    }
+  useEffect(() => {
+    clearLegacyOutsoleResult();
   }, []);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    async function loadResult() {
+      try {
+        const response = await fetch("/api/outsole/result", {
+          cache: "no-store",
+          signal: AbortSignal.any([controller.signal, AbortSignal.timeout(10000)]),
+        });
+        if (response.status === 401) {
+          if (!controller.signal.aborted) window.location.replace("/login");
+          return;
+        }
+        if (!response.ok) throw new Error("Result unavailable");
+        const data = (await response.json()) as { result: OutsoleAnalysisResult | null };
+        if (!controller.signal.aborted) {
+          setResult(data.result);
+          setError("");
+          setCompletedRequest(requestNumber);
+        }
+      } catch {
+        if (!controller.signal.aborted) {
+          setResult(null);
+          setError("결과를 불러오지 못했어요. 잠시 후 다시 시도해 주세요.");
+          setCompletedRequest(requestNumber);
+        }
+      }
+    }
+    void loadResult();
+    return () => controller.abort();
+  }, [requestNumber]);
+
+  const retryPhotos = () => setRequestNumber((request) => request + 1);
+
+  const refreshExpiredPhotos = () => {
+    if (autoRefreshUsed.current) return;
+    autoRefreshUsed.current = true;
+    retryPhotos();
+  };
 
   const shareToKakao = () => {
     if (!isKakaoLoaded || !window.Kakao) {
       alert("공유 기능을 준비 중입니다. 잠시 후 다시 시도해주세요.");
       return;
     }
-
-    if (!result) return;
-
-    const shareUrl = window.location.href;
-
-    window.Kakao.Share.sendDefault({
-      objectType: "feed",
-      content: {
-        title: "ShoePlan: 아웃솔 분석 결과",
-        description: `왼쪽 신발은 '${OUTSOLE_CLASS_LABEL[result.left.className]}', 오른쪽 신발은 '${OUTSOLE_CLASS_LABEL[result.right.className]}' 입니다.`,
-        imageUrl: result.leftImageUrl ?? "https://imgur.com/a/vvorfF2",
-        link: {
-          mobileWebUrl: shareUrl,
-          webUrl: shareUrl,
-        },
-      },
-      buttons: [
-        {
-          title: "결과 보러가기",
-          link: {
-            mobileWebUrl: shareUrl,
-            webUrl: shareUrl,
-          },
-        },
-        {
-          title: "나도 분석하기",
-          link: {
-            mobileWebUrl: `${window.location.origin}/shoe/outsole`,
-            webUrl: `${window.location.origin}/shoe/outsole`,
-          },
-        },
-      ],
-    });
+    if (result) window.Kakao.Share.sendDefault(buildOutsoleShare(result.left, result.right));
   };
+
+  if (completedRequest < 0) return <Loading />;
 
   if (!result) {
     return (
@@ -143,7 +166,8 @@ export default function OutsoleResultPage() {
         <HeaderBar title="Result" hideBackBtn />
         <div className="flex h-[calc(100vh-11vh)] flex-col items-center justify-center gap-4 px-6 text-center text-[#CBD5E1]">
           <AlertTriangle className="text-[#94A3B8]" size={34} />
-          <p className="text-white">결과를 불러올 수 없습니다.</p>
+          <p className="text-white">{error || "저장된 분석 결과가 없어요."}</p>
+          {error && <button type="button" onClick={retryPhotos} className="min-h-11 underline">결과 다시 불러오기</button>}
           <Link
             className="flex min-h-11 min-w-29 items-center justify-center rounded-2xl bg-[#1E7F4F] px-5 text-sm text-white"
             href="/shoe/outsole"
@@ -194,12 +218,18 @@ export default function OutsoleResultPage() {
           </section>
 
           <FootResultCard
+            key={`left-${completedRequest}`}
             imageUrl={result.leftImageUrl}
+            onPhotoError={refreshExpiredPhotos}
+            onPhotoRetry={retryPhotos}
             result={result.left}
             title="왼쪽 신발"
           />
           <FootResultCard
+            key={`right-${completedRequest}`}
             imageUrl={result.rightImageUrl}
+            onPhotoError={refreshExpiredPhotos}
+            onPhotoRetry={retryPhotos}
             result={result.right}
             title="오른쪽 신발"
           />

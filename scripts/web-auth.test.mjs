@@ -189,6 +189,7 @@ test("profile sync derives the row owner from the verified session", async () =>
 test("protected writes require a verified session before reading input or reaching data storage", async () => {
   const dependency = {
     "@/lib/webAuth": { getWebSession: async () => null },
+    "@/lib/outsoleStorage": {},
     "@supabase/supabase-js": { createClient: () => ({
       from() { assert.fail("Signed-out requests must not access user data"); },
     }) },

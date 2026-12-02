@@ -16,6 +16,7 @@ import {
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import Loading from "@/components/common/Loading";
+import { clearLegacyOutsoleResult } from "@/lib/outsoleAnalysis";
 import ProfileEditor, { type ProfileDraft } from "./ProfileEditor";
 
 interface UserInfo {
@@ -83,6 +84,7 @@ export default function ProfilePage() {
     try {
       const res = await fetch("/api/logout", { method: "POST" });
       if (res.ok) {
+        clearLegacyOutsoleResult();
         setIsLogoutOpen(false);
         window.setTimeout(() => router.replace("/login"), 1000);
         return;

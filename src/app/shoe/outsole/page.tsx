@@ -3,7 +3,7 @@
 import HeaderBar from "@/components/common/HeaderBar";
 import Loading from "@/components/common/Loading";
 import TabBar from "@/components/common/TabBar";
-import type { OutsoleAnalysisResult } from "@/lib/outsoleAnalysis";
+import Link from "next/link";
 import {
   CheckCircle2,
   ImagePlus,
@@ -25,7 +25,7 @@ interface ApiMeResponse {
 }
 
 interface AnalyzeResponse {
-  result?: OutsoleAnalysisResult;
+  success?: boolean;
   error?: string;
 }
 
@@ -37,7 +37,6 @@ interface UploadState {
   previewUrl: string | null;
 }
 
-const LATEST_RESULT_KEY = "shoeplan:outsole-latest-result";
 const MIN_LOADING_MS = 3000;
 
 function delay(ms: number) {
@@ -188,21 +187,13 @@ export default function OutsolePage() {
       const data = await readJsonResponse(response);
       await minimumLoading;
 
-      if (!response.ok || !data.result) {
+      if (!response.ok || !data.success) {
         throw new Error(
           data.error ??
             "분석을 완료하지 못했습니다. 잠시 후 다시 시도해주세요.",
         );
       }
 
-      window.sessionStorage.setItem(
-        LATEST_RESULT_KEY,
-        JSON.stringify(data.result),
-      );
-      window.localStorage.setItem(
-        LATEST_RESULT_KEY,
-        JSON.stringify(data.result),
-      );
       router.push("/shoe/outsole/result");
     } catch (error) {
       await minimumLoading;
@@ -326,6 +317,10 @@ export default function OutsolePage() {
               정확한 비교를 위해 두 장 모두 업로드해야 분석할 수 있어요.
             </p>
           ) : null}
+
+          <Link className="self-center py-2 text-sm underline underline-offset-4" href="/shoe/outsole/result">
+            최근 분석 결과 보기
+          </Link>
 
           {message ? (
             <p className="text-center text-sm font-medium text-[#CBD5E1]">
