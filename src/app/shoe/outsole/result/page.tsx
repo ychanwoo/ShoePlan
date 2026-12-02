@@ -194,10 +194,11 @@ export default function OutsoleResultPage() {
             <div className="mx-auto mb-3 flex h-11 w-11 items-center justify-center rounded-full bg-[#1E7F4F]/20 text-[#1E7F4F]">
               <Sparkles size={22} />
             </div>
-            <p className="text-sm text-[#94A3B8]">Outsole Analysis</p>
+            <p className="text-sm text-[#94A3B8]">Outsole Analysis · 베타</p>
             <h1 className="mt-2 text-xl font-bold text-white">
               아웃솔 분석 결과
             </h1>
+            <p className="mt-2 text-sm text-[#CBD5E1]">밑창 사진을 바탕으로 한 참고 결과예요.</p>
           </section>
 
           <FootResultCard

@@ -203,7 +203,7 @@ export default function OutsolePage() {
       <div className="h-[calc(100vh-11vh)] overflow-y-auto px-5 pt-5 pb-32">
         <div className="mx-auto flex w-full max-w-92.5 flex-col gap-4">
           <section className="shoeplan-card rounded-2xl bg-[#242E35] p-4 text-[#CBD5E1]">
-            <p className="text-xs text-[#94A3B8]">Outsole Check</p>
+            <p className="text-xs text-[#94A3B8]">Outsole Check · 베타</p>
             <h1 className="mt-2 text-lg font-bold text-white">
               좌우 밑창의 마모를 살펴봐요
             </h1>

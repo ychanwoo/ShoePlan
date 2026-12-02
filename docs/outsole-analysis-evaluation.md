@@ -42,7 +42,7 @@ On the source crops, the previous single-scale model's top class matched 21 labe
 
 Node and FastAPI agreed on all 99 outcomes. Six photos were rejected by the shared image checks before inference, and the other 93 were inferred in both runtimes.
 
-Source-crop recall in that comparison was 2/10 for 과회내, 0/10 for 마모 없음, 7/10 for 판별 불가, and 4/8 for 과회외. Reconfirm coverage and recall on newly labeled, representative phone photos before production promotion.
+Source-crop recall in that comparison was 2/10 for 과회내, 0/10 for 마모 없음, 7/10 for 판별 불가, and 4/8 for 과회외. Reconfirm coverage and recall on newly labeled, representative phone photos before removing the beta label.
 
 ## Review of the no-wear class
 
@@ -61,8 +61,8 @@ The close-up rule applies when the regular decision would request a retake, both
 
 The four accepted end crops were the same before and after the change. An initial version of the close-up rule admitted one additional end crop. Requiring the toe and heel to fit at both scales prevented that regression. The results reuse the five pairs already reviewed during diagnosis. They show the effect of the decision change on those photos and do not estimate production accuracy.
 
-## Production rollout
+## Beta rollout
 
 1. Deploy the model service on Render first. Check `GET /health` for `inputContract: "rgb-v1"` and record `modelSha256`. The repository weights used for this evaluation have SHA-256 `9163101cf57b14681cee86d3a8bfac4a6a912b3b6861ff3f21c6128de88f7926`.
 2. Confirm the new endpoint responds in Render. The legacy multipart `/predict` endpoint remains available to the current Vercel release during the transition.
-3. Deploy the Vercel release, then verify a retake, a successful submission, and a previously stored result using a designated account. A Vercel rollback can still use the legacy endpoint.
+3. Deploy the Vercel release after the Render checks pass. If merging to the production branch triggers deployment, finish the Render checks before merging or hold the Vercel production release. Verify a retake, a successful no-wear submission, and access to a previously stored result using a designated account. Confirm the beta label on the upload and result screens. A Vercel rollback can still use the legacy endpoint.

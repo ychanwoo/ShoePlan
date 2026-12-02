@@ -162,6 +162,7 @@ test("share payload contains only the public illustration and generic analysis l
   });
   const foot = { className: "inside", confidence: 0.7, leftImageUrl: "signed-url-secret" };
   const payload = buildOutsoleShare(foot, foot);
+  assert.equal(payload.content.title, "ShoePlan 아웃솔 분석 결과 (베타)");
   assert.equal(payload.content.imageUrl, "https://shoeplan.vercel.app/rootImage.png");
   assert.equal(payload.content.link.webUrl, "https://shoeplan.vercel.app/shoe/outsole");
   assert.match(payload.content.description, /과회내/);
