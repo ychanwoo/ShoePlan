@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
-import { cookies } from "next/headers";
+import { getWebSession, privateResponseHeaders } from "@/lib/webAuth";
 
 interface UpdatePayload {
   running_distance?: string;
@@ -24,8 +24,7 @@ const supabase = createClient(
 
 export async function GET() {
   try {
-    const cookieStore = await cookies();
-    const oauthId = cookieStore.get("oauthId")?.value;
+    const oauthId = (await getWebSession())?.oauthId;
 
     if (!oauthId) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
@@ -39,7 +38,7 @@ export async function GET() {
 
     if (error) throw error;
 
-    return NextResponse.json({ data });
+    return NextResponse.json({ data }, { headers: privateResponseHeaders });
   } catch (error) {
     console.error("GET error", error);
     return NextResponse.json({ error: "Server error" }, { status: 500 });
@@ -48,8 +47,7 @@ export async function GET() {
 
 export async function POST(req: Request) {
   try {
-    const cookieStore = await cookies();
-    const oauthId = cookieStore.get("oauthId")?.value;
+    const oauthId = (await getWebSession())?.oauthId;
 
     if (!oauthId) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });

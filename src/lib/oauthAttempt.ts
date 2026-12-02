@@ -24,11 +24,11 @@ export function exchangeWebCallback(provider: string, code: string, state: strin
         const response = await fetch(`/api/${provider}-login`, {
           method: "POST", credentials: "include",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(provider === "naver" ? { code, state } : { code }),
+          body: JSON.stringify({ code, state }),
           signal: controller.signal,
         });
-        if (!response.ok) return { ok: false, reason: "server" };
         const data = await response.json().catch(() => null);
+        if (!response.ok) return { ok: false, reason: data?.error === "invalid_oauth_state" ? "invalid" : "server" };
         return data?.success === true ? { ok: true } : { ok: false, reason: "server" };
       })();
       const deadline = new Promise<OAuthResult>((resolve) => {
@@ -50,7 +50,7 @@ export function exchangeWebCallback(provider: string, code: string, state: strin
 
 export function callbackFailure(params: URLSearchParams, provider?: string): OAuthFailure | null {
   if (params.has("error")) return params.get("error") === "access_denied" ? "cancelled" : "server";
-  if (provider === "naver" && !params.get("state")?.trim()) return "invalid";
+  if (provider && !params.get("state")?.trim()) return "invalid";
   if (!params.get("code")?.trim()) return "invalid";
   return null;
 }

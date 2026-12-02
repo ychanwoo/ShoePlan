@@ -17,8 +17,13 @@ function createRoute({ oauthId = "runner-1", query }) {
       return {
         select() { return this; },
         eq(column, value) {
-          assert.equal(column, "oauth_id");
-          assert.equal(value, oauthId);
+          if (column === "provider") {
+            assert.equal(table, "users");
+            assert.equal(value, "google");
+          } else {
+            assert.equal(column, "oauth_id");
+            assert.equal(value, oauthId);
+          }
           return this;
         },
         single() { return query(table); },
@@ -31,8 +36,8 @@ function createRoute({ oauthId = "runner-1", query }) {
     console: { error() {} },
     process: { env: {} },
     require(name) {
-      if (name === "next/headers") {
-        return { cookies: async () => ({ get: () => oauthId ? { value: oauthId } : undefined }) };
+      if (name === "@/lib/webAuth") {
+        return { getWebSession: async () => oauthId ? { oauthId, provider: "google" } : null };
       }
       if (name === "next/server") return { NextResponse: Response };
       if (name === "@supabase/supabase-js") return { createClient: () => supabase };
@@ -44,7 +49,9 @@ function createRoute({ oauthId = "runner-1", query }) {
 
 test("signed-out requests return the existing empty shape without querying Supabase", async () => {
   const get = createRoute({ oauthId: null, query: () => assert.fail("unexpected database read") });
-  assert.deepEqual(await (await get()).json(), { oauthId: null, profile: null, user: null });
+  const response = await get();
+  assert.equal(response.status, 401);
+  assert.deepEqual(await response.json(), { oauthId: null, profile: null, user: null });
 });
 
 test("profile-only reads retain the session ID and skip the users query", async () => {

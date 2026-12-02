@@ -17,7 +17,7 @@ for (const provider of ["google", "kakao", "naver"]) {
       calls++;
       assert.equal(url, `/api/${provider}-login`);
       assert.equal(options.credentials, "include");
-      assert.deepEqual(JSON.parse(options.body), provider === "naver" ? {code:"code", state:"state"} : {code:"code"});
+      assert.deepEqual(JSON.parse(options.body), {code:"code", state:"state"});
       return Response.json({success:true});
     });
     const a = lib.exchangeWebCallback(provider,"code","state");
@@ -57,6 +57,12 @@ test("reload does not exchange a consumed code; a fresh code still works", async
   assert.equal(calls,2);
   assert.equal([...storage.keys()].some(k => k.includes("old")),false);
 });
-test("Naver requires its callback state", () => {
-  assert.equal(load().callbackFailure(new URLSearchParams("code=x"), "naver"), "invalid");
+test("every web provider requires its callback state", () => {
+  for (const provider of ["google", "kakao", "naver"]) {
+    assert.equal(load().callbackFailure(new URLSearchParams("code=x"), provider), "invalid");
+  }
+});
+test("rejected OAuth state directs the user to restart sign-in", async () => {
+  const lib = load(async () => Response.json({ error: "invalid_oauth_state" }, { status: 400 }));
+  assert.equal((await lib.exchangeWebCallback("google", "code", "state")).reason, "invalid");
 });

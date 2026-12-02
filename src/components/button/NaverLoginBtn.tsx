@@ -3,17 +3,7 @@ import NaverIcon from "../common/icons/NaverIcon";
 
 export function NaverLoginBtn() {
   const handleLogin = () => {
-    const state = crypto.randomUUID(); // CSRF 방지용
-
-    const NAVER_LOGIN_URL = `
-      https://nid.naver.com/oauth2.0/authorize
-      ?response_type=code
-      &client_id=${process.env.NEXT_PUBLIC_NAVER_CLIENT_ID}
-      &redirect_uri=${getOAuthRedirectUri("naver")}
-      &state=${state}
-    `.replace(/\s+/g, "");
-
-    window.location.href = NAVER_LOGIN_URL;
+    window.location.assign(new URL("/api/auth/start/naver", getOAuthRedirectUri("naver")));
   };
 
   return (

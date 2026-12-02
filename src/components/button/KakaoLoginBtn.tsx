@@ -3,28 +3,7 @@ import KakaoIcon from "../common/icons/KakaoIcon";
 
 export function KakaoLoginBtn() {
   const handleLogin = () => {
-    const state = crypto.randomUUID(); // CSRF 방지
-    const clientId = process.env.NEXT_PUBLIC_KAKAO_CLIENT_ID;
-    const redirectUri = getOAuthRedirectUri("kakao");
-
-    if (!clientId || !redirectUri) {
-      console.error("Missing Kakao OAuth env", {
-        clientId: Boolean(clientId),
-        redirectUri: Boolean(redirectUri),
-      });
-      alert("Kakao login config is missing. Check env vars.");
-      return;
-    }
-
-    const KAKAO_LOGIN_URL = `
-    https://kauth.kakao.com/oauth/authorize
-    ?response_type=code
-    &client_id=${process.env.NEXT_PUBLIC_KAKAO_CLIENT_ID}
-    &redirect_uri=${getOAuthRedirectUri("kakao")}
-    &state=${state}
-  `.replace(/\s+/g, "");
-
-    window.location.href = KAKAO_LOGIN_URL;
+    window.location.assign(new URL("/api/auth/start/kakao", getOAuthRedirectUri("kakao")));
   };
 
   return (

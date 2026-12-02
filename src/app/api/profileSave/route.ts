@@ -1,4 +1,4 @@
-import { cookies } from "next/headers";
+import { getWebSession } from "@/lib/webAuth";
 import { NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
 
@@ -10,8 +10,7 @@ const supabase = createClient(
 export async function POST(request: Request) {
   try {
     // 로그인된 사용자 쿠키에서 oauthId 가져오기
-    const cookieStore = cookies();
-    const oauthId = (await cookieStore).get("oauthId")?.value;
+    const oauthId = (await getWebSession())?.oauthId;
 
     if (!oauthId) {
       return NextResponse.json(

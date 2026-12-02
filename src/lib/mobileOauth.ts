@@ -78,13 +78,16 @@ async function exchangeGoogleCode(code: string, signal: AbortSignal) {
     body: params,
   });
   const tokenData = await tokenRes.json();
-  if (!tokenData.access_token) throw new Error("Google token exchange failed.");
+  if (!tokenRes.ok || typeof tokenData.access_token !== "string" || !tokenData.access_token) throw new Error("Google token exchange failed.");
 
   const userRes = await fetch("https://www.googleapis.com/oauth2/v2/userinfo", {
     signal,
     headers: { Authorization: `Bearer ${tokenData.access_token}` },
   });
   const googleUser = await userRes.json();
+  if (!userRes.ok || typeof googleUser.id !== "string" || !googleUser.id) {
+    throw new Error("Invalid Google user identity.");
+  }
 
   return upsertUser({
     oauth_id: String(googleUser.id),
@@ -110,13 +113,16 @@ async function exchangeKakaoCode(code: string, signal: AbortSignal) {
     body: params,
   });
   const tokenData = await tokenRes.json();
-  if (!tokenData.access_token) throw new Error("Kakao token exchange failed.");
+  if (!tokenRes.ok || typeof tokenData.access_token !== "string" || !tokenData.access_token) throw new Error("Kakao token exchange failed.");
 
   const userRes = await fetch("https://kapi.kakao.com/v2/user/me", {
     signal,
     headers: { Authorization: `Bearer ${tokenData.access_token}` },
   });
   const kakaoUserData = await userRes.json();
+  if (!userRes.ok || !Number.isSafeInteger(kakaoUserData.id) || kakaoUserData.id <= 0) {
+    throw new Error("Invalid Kakao user identity.");
+  }
 
   return upsertUser({
     oauth_id: String(kakaoUserData.id),
@@ -140,7 +146,7 @@ async function exchangeNaverCode(code: string, state: string, signal: AbortSigna
     { signal },
   );
   const tokenData = await tokenRes.json();
-  if (!tokenData.access_token) throw new Error("Naver token exchange failed.");
+  if (!tokenRes.ok || typeof tokenData.access_token !== "string" || !tokenData.access_token) throw new Error("Naver token exchange failed.");
 
   const userRes = await fetch("https://openapi.naver.com/v1/nid/me", {
     signal,
@@ -148,6 +154,9 @@ async function exchangeNaverCode(code: string, state: string, signal: AbortSigna
   });
   const userData = await userRes.json();
   const naverUser = userData.response;
+  if (!userRes.ok || typeof naverUser?.id !== "string" || !naverUser.id) {
+    throw new Error("Invalid Naver user identity.");
+  }
 
   return upsertUser({
     oauth_id: String(naverUser.id),
