@@ -19,7 +19,7 @@ function load(path, dependencies = {}) {
     exports, URL, Request, Response, File, Blob, FormData, Buffer, AbortSignal,
     console: { error() {} },
     process: { env: { NEXT_PUBLIC_SUPABASE_URL: host, OUTSOLE_MODEL_API_URL: "https://model.invalid" } },
-    fetch: async () => Response.json({ className: "neutral", confidence: 0.8 }),
+    fetch: dependencies.fetch ?? (async () => Response.json(new Array(1800).fill(0))),
     require(name) {
       if (name === "node:crypto") return crypto;
       if (name === "next/server") return { NextResponse };
@@ -74,6 +74,18 @@ function fixture(rows = {}) {
   let session = null;
   const deps = {
     "@/lib/outsoleStorage": storage,
+    "@/lib/outsoleInput": {
+      prepareOutsoleImage: async (buffer) => buffer.toString() === "bad" ? null : {
+        pixels: buffer, bounds: { left: 0, top: 0, width: 768, height: 768 },
+        contentType: buffer.toString() === "png" ? "image/png" : "image/jpeg",
+      },
+    },
+    "@/lib/outsoleDecision": {
+      OUTSOLE_OUTPUT_SIZE: 1800,
+      analyzePreparedOutsole: async (image, detect) => (await detect(image))[0] === 1
+        ? { className: "unknown", confidence: null }
+        : { className: "neutral", confidence: 0.9 },
+    },
     "@/lib/webAuth": { getWebSession: async () => session, privateResponseHeaders: { "Cache-Control": "private, no-store" } },
   };
   return { storage, deps, signed, uploads, stored, reads: () => reads, signIn: owner => { session = { oauthId: owner }; } };
@@ -130,7 +142,7 @@ test("analysis stores only new private object paths and returns no photo URLs", 
   f.signIn("runner-1");
   const form = new FormData();
   form.append("leftImage", new File(["photo"], "left.jpg", { type: "image/jpeg" }));
-  form.append("rightImage", new File(["photo"], "right.png", { type: "image/png" }));
+  form.append("rightImage", new File(["png"], "right.png", { type: "image/png" }));
   const response = await load("app/api/outsole/analyze/route", f.deps).POST(new Request("https://example.invalid", {
     method: "POST", body: form,
   }));
@@ -152,7 +164,11 @@ test("share payload contains only the public illustration and generic analysis l
   const payload = buildOutsoleShare(foot, foot);
   assert.equal(payload.content.imageUrl, "https://shoeplan.vercel.app/rootImage.png");
   assert.equal(payload.content.link.webUrl, "https://shoeplan.vercel.app/shoe/outsole");
-  assert.match(payload.content.description, /과회내 경향/);
+  assert.match(payload.content.description, /과회내/);
+  const other = buildOutsoleShare({ className: "neutral", confidence: 0.7 }, { className: "insufficient", confidence: 0.8 });
+  assert.match(other.content.description, /판별 불가.*마모 없음/);
+  assert.equal(labels.OUTSOLE_CLASS_LABEL.outside, "과회외");
+  assert.equal(labels.OUTSOLE_CLASS_LABEL.unknown, "재촬영 필요");
   assert.doesNotMatch(JSON.stringify(payload), /signed-url-secret|\/outsole\/result/);
 });
 
@@ -162,4 +178,62 @@ test("a missing photo leaves the associated analysis and the other photo availab
   assert.equal(result.leftImageUrl, null);
   assert.match(result.rightImageUrl, /signed-fixture/);
   assert.equal(result.left.confidence, prior.left_confidence);
+});
+
+function pairRequest(left, right) {
+  const form = new FormData();
+  form.append("leftImage", new File([left], "left.jpg", { type: "image/jpeg" }));
+  form.append("rightImage", new File([right], "right.jpg", { type: "image/jpeg" }));
+  return new Request("https://example.invalid", { method: "POST", body: form });
+}
+
+test("a rejected upload identifies the retake side without sending photos to the model or changing the previous result", async () => {
+  const f = fixture({ "runner-1": prior });
+  f.signIn("runner-1");
+  const { POST } = load("app/api/outsole/analyze/route", {
+    ...f.deps, fetch: async () => assert.fail("Invalid photos must be rejected before inference"),
+  });
+  const response = await POST(pairRequest("bad", "photo"));
+  assert.equal(response.status, 422);
+  assert.deepEqual(await response.json(), { retakeSides: ["left"] });
+  assert.equal(f.uploads.length, 0);
+  assert.equal(f.stored.length, 0);
+  assert.equal((await f.storage.readOutsoleResult("runner-1")).left.confidence, 0.7);
+});
+
+test("weak detections request a retake from the correct side through the new model contract", async () => {
+  const f = fixture();
+  f.signIn("runner-1");
+  const submitted = [];
+  const { POST } = load("app/api/outsole/analyze/route", {
+    ...f.deps,
+    fetch: async (url, options) => {
+      assert.equal(url, "https://model.invalid/predict/rgb-v1");
+      assert.equal(options.headers["Content-Type"], "application/octet-stream");
+      const bytes = Buffer.from(options.body).toString();
+      submitted.push(bytes);
+      const result = new Array(1800).fill(0);
+      result[0] = bytes === "uncertain" ? 1 : 0;
+      return Response.json(result);
+    },
+  });
+  const response = await POST(pairRequest("clear", "uncertain"));
+  assert.equal(response.status, 422);
+  assert.deepEqual(await response.json(), { retakeSides: ["right"] });
+  assert.deepEqual(submitted.sort(), ["clear", "uncertain"]);
+  assert.equal(f.uploads.length, 0);
+  assert.equal(f.stored.length, 0);
+});
+
+test("model outages remain retryable service errors rather than labeling the user's photos", async () => {
+  const f = fixture();
+  f.signIn("runner-1");
+  const { POST } = load("app/api/outsole/analyze/route", {
+    ...f.deps, fetch: async () => new Response(null, { status: 503 }),
+  });
+  const response = await POST(pairRequest("photo", "photo"));
+  assert.equal(response.status, 500);
+  assert.equal((await response.json()).retakeSides, undefined);
+  assert.equal(f.uploads.length, 0);
+  assert.equal(f.stored.length, 0);
 });

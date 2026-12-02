@@ -1,77 +1,40 @@
 import { getWebSession, privateResponseHeaders } from "@/lib/webAuth";
 import { NextResponse } from "next/server";
 import { newOutsolePaths, OUTSOLE_BUCKET, outsoleSupabase } from "@/lib/outsoleStorage";
-import {
-  FootAnalysisResult,
-  OutsoleClass,
-} from "@/lib/outsoleAnalysis";
+import type { OutsoleSide } from "@/lib/outsoleAnalysis";
+import { analyzePreparedOutsole, OUTSOLE_OUTPUT_SIZE } from "@/lib/outsoleDecision";
+import { prepareOutsoleImage, type PreparedOutsoleImage } from "@/lib/outsoleInput";
 
 export const runtime = "nodejs";
 export const maxDuration = 60;
 
 const MAX_IMAGE_BYTES = 10 * 1024 * 1024;
 const MODEL_API_URL = process.env.OUTSOLE_MODEL_API_URL;
-const OUTSOLE_CLASSES = new Set<OutsoleClass>([
-  "inside",
-  "insufficient",
-  "neutral",
-  "outside",
-  "unknown",
-]);
+const SIDES = ["left", "right"] as const satisfies readonly OutsoleSide[];
 
-async function analyzeWithModelServer(
-  imageBuffer: Buffer,
-  image: File,
-): Promise<FootAnalysisResult> {
+async function detectWithModel(image: PreparedOutsoleImage): Promise<ArrayLike<number>> {
   if (!MODEL_API_URL) {
-    const { analyzeOutsoleImage } = await import("@/lib/outsoleModel");
-    return analyzeOutsoleImage(imageBuffer);
+    const { detectOutsole } = await import("@/lib/outsoleModel");
+    return detectOutsole(image.pixels);
   }
 
-  const formData = new FormData();
-  const arrayBuffer = imageBuffer.buffer.slice(
-    imageBuffer.byteOffset,
-    imageBuffer.byteOffset + imageBuffer.byteLength,
-  ) as ArrayBuffer;
-  formData.append(
-    "image",
-    new Blob([arrayBuffer], { type: image.type || "image/jpeg" }),
-    image.name || "outsole.jpg",
-  );
-
-  const response = await fetch(`${MODEL_API_URL.replace(/\/$/, "")}/predict`, {
-    body: formData,
+  const response = await fetch(`${MODEL_API_URL.replace(/\/$/, "")}/predict/rgb-v1`, {
+    body: new Uint8Array(image.pixels),
+    headers: { "Content-Type": "application/octet-stream" },
     method: "POST",
-    signal: AbortSignal.timeout(55000),
+    signal: AbortSignal.timeout(50000),
   });
-  const text = await response.text();
-  const data = text ? JSON.parse(text) : {};
+  if (!response.ok) throw new Error(`Outsole model server returned HTTP ${response.status}`);
 
-  if (!response.ok) {
-    throw new Error(
-      data.detail ??
-        data.error ??
-        `Outsole model server failed with status ${response.status}`,
-    );
+  const output: unknown = await response.json();
+  if (!Array.isArray(output) || output.length !== OUTSOLE_OUTPUT_SIZE) {
+    throw new Error("Outsole model server returned an invalid output shape");
   }
+  return output;
+}
 
-  if (
-    !data ||
-    typeof data.className !== "string" ||
-    !("confidence" in data)
-  ) {
-    throw new Error("Outsole model server returned an invalid response.");
-  }
-
-  const className = OUTSOLE_CLASSES.has(data.className)
-    ? data.className
-    : "unknown";
-
-  return {
-    className,
-    confidence:
-      typeof data.confidence === "number" ? data.confidence : null,
-  };
+function requestRetake(sides: readonly OutsoleSide[]) {
+  return NextResponse.json({ retakeSides: sides }, { status: 422, headers: privateResponseHeaders });
 }
 
 export async function POST(req: Request) {
@@ -105,20 +68,32 @@ export async function POST(req: Request) {
 
     const leftImageBuffer = Buffer.from(await leftImage.arrayBuffer());
     const rightImageBuffer = Buffer.from(await rightImage.arrayBuffer());
-    const [left, right] = await Promise.all([
-      analyzeWithModelServer(leftImageBuffer, leftImage),
-      analyzeWithModelServer(rightImageBuffer, rightImage),
+    const [leftPrepared, rightPrepared] = await Promise.all([
+      prepareOutsoleImage(leftImageBuffer),
+      prepareOutsoleImage(rightImageBuffer),
     ]);
+    if (!leftPrepared || !rightPrepared) {
+      return requestRetake(SIDES.filter((side) => side === "left" ? !leftPrepared : !rightPrepared));
+    }
+
+    const [left, right] = await Promise.all([
+      analyzePreparedOutsole(leftPrepared, detectWithModel),
+      analyzePreparedOutsole(rightPrepared, detectWithModel),
+    ]);
+    if (left.className === "unknown" || right.className === "unknown") {
+      return requestRetake(SIDES.filter((side) => (side === "left" ? left : right).className === "unknown"));
+    }
+
     const updatedAt = new Date().toISOString();
-    const paths = newOutsolePaths(oauthId, leftImage.type, rightImage.type);
+    const paths = newOutsolePaths(oauthId, leftPrepared.contentType, rightPrepared.contentType);
     const bucket = outsoleSupabase.storage.from(OUTSOLE_BUCKET);
     const [leftUpload, rightUpload] = await Promise.all([
       bucket.upload(paths.left, leftImageBuffer, {
-        contentType: leftImage.type || "image/jpeg",
+        contentType: leftPrepared.contentType,
         cacheControl: "0",
       }),
       bucket.upload(paths.right, rightImageBuffer, {
-        contentType: rightImage.type || "image/jpeg",
+        contentType: rightPrepared.contentType,
         cacheControl: "0",
       }),
     ]);

@@ -1,8 +1,8 @@
 "use client";
 
 import HeaderBar from "@/components/common/HeaderBar";
-import Loading from "@/components/common/Loading";
 import TabBar from "@/components/common/TabBar";
+import { OUTSOLE_RETAKE_GUIDANCE, type OutsoleSide } from "@/lib/outsoleAnalysis";
 import Link from "next/link";
 import {
   CheckCircle2,
@@ -15,21 +15,11 @@ import {
 import { useRouter } from "next/navigation";
 import { ChangeEvent, useEffect, useRef, useState } from "react";
 
-interface UserProfileRow {
-  shoe_brand: string | null;
-  shoe_model: string | null;
-}
-
-interface ApiMeResponse {
-  profile: UserProfileRow | null;
-}
-
 interface AnalyzeResponse {
   success?: boolean;
   error?: string;
+  retakeSides?: OutsoleSide[];
 }
-
-type FootSide = "left" | "right";
 
 interface UploadState {
   file: File | null;
@@ -74,34 +64,13 @@ async function readJsonResponse(response: Response): Promise<AnalyzeResponse> {
 
 export default function OutsolePage() {
   const router = useRouter();
-  const [profile, setProfile] = useState<UserProfileRow | null>(null);
   const [leftUpload, setLeftUpload] = useState<UploadState>(emptyUpload);
   const [rightUpload, setRightUpload] = useState<UploadState>(emptyUpload);
   const leftUploadRef = useRef<UploadState>(emptyUpload());
   const rightUploadRef = useRef<UploadState>(emptyUpload());
   const [message, setMessage] = useState("");
-  const [isLoading, setIsLoading] = useState(true);
+  const [retakeSides, setRetakeSides] = useState<OutsoleSide[]>([]);
   const [submitting, setSubmitting] = useState(false);
-
-  const hasShoeData = Boolean(profile?.shoe_brand && profile?.shoe_model);
-
-  useEffect(() => {
-    const loadPageData = async () => {
-      setIsLoading(true);
-
-      try {
-        const response = await fetch("/api/me?view=profile");
-        const data = (await response.json()) as ApiMeResponse;
-        setProfile(data.profile);
-      } catch (error) {
-        console.error("Outsole data load error:", error);
-      } finally {
-        setIsLoading(false);
-      }
-    };
-
-    loadPageData();
-  }, []);
 
   useEffect(() => {
     leftUploadRef.current = leftUpload;
@@ -115,8 +84,9 @@ export default function OutsolePage() {
     };
   }, []);
 
-  const updateUpload = (side: FootSide, file: File, fileName = file.name) => {
+  const updateUpload = (side: OutsoleSide, file: File, fileName = file.name) => {
     const setter = side === "left" ? setLeftUpload : setRightUpload;
+    setRetakeSides((current) => current.filter((item) => item !== side));
 
     setter((prev) => {
       revokePreview(prev);
@@ -129,7 +99,7 @@ export default function OutsolePage() {
   };
 
   const handleFileChange =
-    (side: FootSide) => (event: ChangeEvent<HTMLInputElement>) => {
+    (side: OutsoleSide) => (event: ChangeEvent<HTMLInputElement>) => {
       const file = event.target.files?.[0];
       if (!file) return;
 
@@ -147,8 +117,9 @@ export default function OutsolePage() {
       event.target.value = "";
     };
 
-  const resetUpload = (side: FootSide) => {
+  const resetUpload = (side: OutsoleSide) => {
     const setter = side === "left" ? setLeftUpload : setRightUpload;
+    setRetakeSides((current) => current.filter((item) => item !== side));
 
     setter((prev) => {
       revokePreview(prev);
@@ -160,6 +131,7 @@ export default function OutsolePage() {
   const swapUploads = () => {
     setLeftUpload(rightUpload);
     setRightUpload(leftUpload);
+    setRetakeSides((current) => current.map((side) => side === "left" ? "right" : "left"));
     setMessage("");
   };
 
@@ -187,6 +159,12 @@ export default function OutsolePage() {
       const data = await readJsonResponse(response);
       await minimumLoading;
 
+      if (response.status === 422 && Array.isArray(data.retakeSides) && data.retakeSides.length > 0) {
+        setRetakeSides(data.retakeSides);
+        setSubmitting(false);
+        return;
+      }
+
       if (!response.ok || !data.success) {
         throw new Error(
           data.error ??
@@ -206,8 +184,6 @@ export default function OutsolePage() {
       setSubmitting(false);
     }
   };
-
-  if (isLoading) return <Loading />;
 
   if (submitting) {
     return (
@@ -229,7 +205,7 @@ export default function OutsolePage() {
           <section className="shoeplan-card rounded-2xl bg-[#242E35] p-4 text-[#CBD5E1]">
             <p className="text-xs text-[#94A3B8]">Outsole Check</p>
             <h1 className="mt-2 text-lg font-bold text-white">
-              좌우 아웃솔을 정밀 분석해요
+              좌우 밑창의 마모를 살펴봐요
             </h1>
             <div className="mt-4 flex flex-col gap-2 text-sm leading-5">
               <div className="flex items-start gap-2">
@@ -237,7 +213,7 @@ export default function OutsolePage() {
                   className="mt-0.5 shrink-0 text-[#1E7F4F]"
                   size={16}
                 />
-                <p>더 면밀한 분석을 위해 왼발과 오른발을 각각 확인해요.</p>
+                <p>왼쪽과 오른쪽 신발의 밑창을 한 장씩 찍어주세요.</p>
               </div>
               <div className="flex items-start gap-2">
                 <CheckCircle2
@@ -251,11 +227,7 @@ export default function OutsolePage() {
                   className="mt-0.5 shrink-0 text-[#1E7F4F]"
                   size={16}
                 />
-                <p>
-                  {hasShoeData
-                    ? "분석 결과를 바탕으로 더 안전한 러닝을 도와드릴게요."
-                    : "결과를 통해 더 안전한 러닝 습관을 확인할 수 있어요."}
-                </p>
+                <p>밝은 곳에서 밑창 전체가 보이도록 정면으로 찍어주세요.</p>
               </div>
             </div>
           </section>
@@ -277,12 +249,14 @@ export default function OutsolePage() {
 
           <UploadCard
             label="왼쪽 신발"
+            needsRetake={retakeSides.includes("left")}
             onChange={handleFileChange("left")}
             onReset={() => resetUpload("left")}
             upload={leftUpload}
           />
           <UploadCard
             label="오른쪽 신발"
+            needsRetake={retakeSides.includes("right")}
             onChange={handleFileChange("right")}
             onReset={() => resetUpload("right")}
             upload={rightUpload}
@@ -300,7 +274,7 @@ export default function OutsolePage() {
 
           <button
             className="flex min-h-11 w-full items-center justify-center gap-2 rounded-[14px] bg-[#1E7F4F] px-4 font-semibold text-white shadow-lg transition disabled:opacity-60 active:scale-[0.98]"
-            disabled={submitting || !canAnalyze}
+            disabled={submitting || !canAnalyze || retakeSides.length > 0}
             onClick={analyze}
             type="button"
           >
@@ -311,6 +285,12 @@ export default function OutsolePage() {
             )}
             {submitting ? "분석 중..." : "분석 실행"}
           </button>
+
+          {retakeSides.length > 0 && (
+            <p role="alert" className="text-center text-sm text-amber-200">
+              {retakeSides.length === 2 ? "양쪽" : retakeSides[0] === "left" ? "왼쪽" : "오른쪽"} 신발 사진을 다시 올려주세요.
+            </p>
+          )}
 
           {!canAnalyze ? (
             <p className="text-center text-xs text-[#94A3B8]">
@@ -323,7 +303,7 @@ export default function OutsolePage() {
           </Link>
 
           {message ? (
-            <p className="text-center text-sm font-medium text-[#CBD5E1]">
+            <p role="status" className="text-center text-sm font-medium text-[#CBD5E1]">
               {message}
             </p>
           ) : null}
@@ -337,11 +317,13 @@ export default function OutsolePage() {
 
 function UploadCard({
   label,
+  needsRetake,
   onChange,
   onReset,
   upload,
 }: {
   label: string;
+  needsRetake: boolean;
   onChange: (event: ChangeEvent<HTMLInputElement>) => void;
   onReset: () => void;
   upload: UploadState;
@@ -371,7 +353,7 @@ function UploadCard({
           // eslint-disable-next-line @next/next/no-img-element
           <img
             alt={`${label} 아웃솔 이미지`}
-            className="h-52 w-full object-cover"
+            className="h-52 w-full object-contain"
             src={upload.previewUrl}
           />
         ) : (
@@ -387,6 +369,13 @@ function UploadCard({
           {upload.fileName}
         </p>
       ) : null}
+
+      {needsRetake && (
+        <div className="mt-3 rounded-[14px] border border-amber-300/25 bg-amber-300/5 px-3 py-2 text-sm text-amber-200">
+          <p className="font-semibold">재촬영 필요</p>
+          <p className="mt-1 leading-5">{OUTSOLE_RETAKE_GUIDANCE}</p>
+        </div>
+      )}
 
       <label className="mt-4 flex min-h-11 cursor-pointer items-center justify-center gap-2 rounded-[14px] border border-[#1E7F4F]/50 bg-[#1E7F4F]/10 px-3 text-sm font-semibold text-[#9DE7BF] transition hover:bg-[#1E7F4F]/16 active:scale-[0.98]">
         <ImagePlus size={17} />

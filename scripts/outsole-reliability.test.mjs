@@ -1,0 +1,125 @@
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { createRequire } from "node:module";
+import { test } from "node:test";
+import sharp from "sharp";
+import ts from "typescript";
+
+const require = createRequire(import.meta.url);
+function load(name, dependencies = {}) {
+  const source = readFileSync(new URL(`../src/lib/${name}.ts`, import.meta.url), "utf8");
+  const { outputText } = ts.transpileModule(source, {
+    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, esModuleInterop: true },
+  });
+  const exports = {};
+  new Function("require", "exports", outputText)((name) => dependencies[name] ?? require(name), exports);
+  return exports;
+}
+
+const input = load("outsoleInput");
+const { analyzePreparedOutsole, OUTSOLE_OUTPUT_SIZE } = load("outsoleDecision", { "@/lib/outsoleInput": input });
+const bounds = { left: 100, top: 0, width: 568, height: 768 };
+const best = [225, 65, 531, 711, 0.92, 3];
+const output = (...rows) => {
+  const values = new Float32Array(OUTSOLE_OUTPUT_SIZE);
+  rows.forEach((row, index) => values.set(row, index * 6));
+  return values;
+};
+
+test("photo preparation rejects corrupt files, small images, and blank photos before model inference", async () => {
+  const blank = await sharp({ create: { width: 550, height: 850, channels: 3, background: "#000" } }).jpeg().toBuffer();
+  const tiny = await sharp({ create: { width: 64, height: 260, channels: 3, background: "#888" } }).png().toBuffer();
+  for (const photo of [Buffer.from("not an image"), tiny, blank]) {
+    assert.equal(await input.prepareOutsoleImage(photo), null);
+  }
+});
+
+test("canonical preparation provides oriented RGB pixels and excludes padding from photo bounds", async () => {
+  const image = await sharp({ create: { width: 300, height: 600, channels: 3, background: "#fff" } })
+    .composite([{ input: { create: { width: 150, height: 600, channels: 3, background: "#000" } }, left: 0, top: 0 }])
+    .jpeg().withMetadata({ orientation: 6 }).toBuffer();
+  const prepared = await input.prepareOutsoleImage(image);
+  assert.equal(prepared.contentType, "image/jpeg");
+  assert.equal(prepared.pixels.length, 768 * 768 * 3);
+  assert.deepEqual(prepared.bounds, { left: 0, top: 192, width: 768, height: 384 });
+  assert.deepEqual([...prepared.pixels.subarray(0, 3)], [255, 255, 255]);
+});
+
+const image = {
+  bounds,
+  pixels: Buffer.alloc(768 * 768 * 3, 255),
+  contentType: "image/jpeg",
+};
+
+async function analyzeViews(full, scaled = output()) {
+  return analyzePreparedOutsole(image, async (view) => view === image ? full : scaled);
+}
+
+test("decision accepts a well-framed, elongated detection at either tested scale", async () => {
+  assert.deepEqual(await analyzeViews(output(best, [225, 65, 530, 711, 0.87, 3])),
+    { className: "outside", confidence: 0.92 });
+  assert.deepEqual(await analyzeViews(output([225, 65, 531, 711, 0.29, 0]),
+    output([235, 100, 500, 665, 0.42, 1])), { className: "insufficient", confidence: 0.42 });
+});
+
+test("decision requests a retake for weak, clipped, wide, or conflicting detections", async () => {
+  const cases = [
+    output(),
+    output([225, 65, 531, 711, 0.29, 3]),
+    output([100, 65, 400, 711, 0.92, 3]),
+    output([190, 65, 540, 711, 0.92, 3]),
+    output([225, 65, 255, 711, 0.92, 3]),
+    output(best, [225, 65, 531, 711, 0.86, 0]),
+  ];
+  for (const candidate of cases) {
+    assert.deepEqual(await analyzeViews(candidate), { className: "unknown", confidence: null });
+  }
+});
+
+test("similar scores on disagreeing views request a retake", async () => {
+  assert.deepEqual(await analyzeViews(output(best), output([230, 101, 490, 660, 0.88, 0])),
+    { className: "unknown", confidence: null });
+  assert.deepEqual(await analyzeViews(output(best), output([230, 101, 490, 660, 0.68, 0])),
+    { className: "outside", confidence: 0.92 });
+});
+
+test("wider detections require agreement at both scales", async () => {
+  const wider = output([170, 65, 560, 711, 0.66, 0]);
+  const widerAtSecondScale = [200, 100, 520, 660, 0.55, 0];
+  assert.deepEqual(await analyzeViews(wider), { className: "unknown", confidence: null });
+  assert.deepEqual(await analyzeViews(wider, output(widerAtSecondScale)),
+    { className: "inside", confidence: 0.66 });
+  assert.deepEqual(await analyzeViews(wider, output([...widerAtSecondScale.slice(0, 5), 3])),
+    { className: "unknown", confidence: null });
+});
+
+test("a scaled detection cannot use padding to hide a photo cut", async () => {
+  assert.deepEqual(await analyzeViews(output(), output([230, 45, 490, 660, 0.93, 3])),
+    { className: "unknown", confidence: null });
+});
+
+test("a tightly framed no-wear prediction is recovered when both scales locate the same sole", async () => {
+  const full = output([99, 65, 430, 711, 0.66, 1]);
+  const scaled = output([140, 112, 422, 662, 0.86, 1]);
+  assert.deepEqual(await analyzeViews(full, scaled), { className: "insufficient", confidence: 0.86 });
+  assert.deepEqual(await analyzeViews(full), { className: "unknown", confidence: null });
+});
+
+test("close-up recovery rejects clipping, disagreement, and boxes locating different areas", async () => {
+  const full = output([99, 65, 430, 711, 0.66, 1]);
+  for (const scaled of [
+    output([140, 54, 422, 680, 0.86, 1]),
+    output([115, 112, 397, 662, 0.86, 1]),
+    output([140, 112, 422, 662, 0.86, 3]),
+    output([330, 56, 610, 665, 0.86, 1]),
+    output([140, 112, 422, 662, 0.53, 1], [140, 112, 422, 662, 0.50, 3]),
+  ]) {
+    assert.deepEqual(await analyzeViews(full, scaled), { className: "unknown", confidence: null });
+  }
+});
+
+test("invalid model payloads are service errors rather than retake decisions", async () => {
+  await assert.rejects(analyzeViews([0]), /output length/);
+  await assert.rejects(analyzeViews(output([225, 65, 531, 711, NaN, 3])), /Invalid/);
+  await assert.rejects(analyzeViews(output([225, 65, 531, 711, 0.92, 4])), /Invalid/);
+});

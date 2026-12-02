@@ -1,0 +1,128 @@
+import type { FootAnalysisResult } from "@/lib/outsoleAnalysis";
+import { OUTSOLE_INPUT_SIZE, prepareSmallerOutsoleView, type PreparedOutsoleImage } from "@/lib/outsoleInput";
+
+const CLASSES = ["inside", "insufficient", "neutral", "outside"] as const;
+const ROW_WIDTH = 6;
+export const OUTSOLE_OUTPUT_SIZE = 300 * ROW_WIDTH;
+
+const MINIMUM_SCORE = 0.30;
+const MINIMUM_CLASS_MARGIN = 0.1;
+
+type Box = { left: number; top: number; right: number; bottom: number };
+type WearDetection = {
+  className: (typeof CLASSES)[number];
+  score: number;
+  aspectRatio: number;
+  hasMargin: boolean;
+  box: Box;
+  maxSpill: number;
+  endsInFrame: boolean;
+};
+const unknown: FootAnalysisResult = { className: "unknown", confidence: null };
+
+function scoreOutsoleView(
+  output: ArrayLike<number>,
+  bounds: PreparedOutsoleImage["bounds"],
+): WearDetection | null {
+  if (output.length !== OUTSOLE_OUTPUT_SIZE) throw new Error("Unexpected outsole model output length");
+
+  const classScores = new Array<number>(CLASSES.length).fill(0);
+  let bestOffset = 0;
+  for (let offset = 0; offset < output.length; offset += ROW_WIDTH) {
+    const [x1, y1, x2, y2, score, classId] = [
+      output[offset], output[offset + 1], output[offset + 2],
+      output[offset + 3], output[offset + 4], output[offset + 5],
+    ];
+    if (![x1, y1, x2, y2, score, classId].every(Number.isFinite) ||
+        score < 0 || score > 1 || !Number.isInteger(classId) || !CLASSES[classId]) {
+      throw new Error("Invalid outsole model detection");
+    }
+    classScores[classId] = Math.max(classScores[classId], score);
+    if (score > output[bestOffset + 4]) bestOffset = offset;
+  }
+
+  const score = output[bestOffset + 4];
+  const classId = output[bestOffset + 5];
+  if (score < MINIMUM_SCORE ||
+      classScores.some((other, index) => index !== classId && score - other < MINIMUM_CLASS_MARGIN)) return null;
+
+  const x1 = output[bestOffset];
+  const y1 = output[bestOffset + 1];
+  const x2 = output[bestOffset + 2];
+  const y2 = output[bestOffset + 3];
+  const shortEdge = Math.min(x2 - x1, y2 - y1);
+  const longEdge = Math.max(x2 - x1, y2 - y1);
+  if (shortEdge < OUTSOLE_INPUT_SIZE * 0.10 || longEdge < OUTSOLE_INPUT_SIZE * 0.35) return null;
+
+  const left = x1 - bounds.left;
+  const top = y1 - bounds.top;
+  const right = x2 - bounds.left;
+  const bottom = y2 - bounds.top;
+  const margin = Math.min(left, top, bounds.width - right, bounds.height - bottom);
+  return {
+    className: CLASSES[classId],
+    score,
+    aspectRatio: longEdge / shortEdge,
+    hasMargin: margin >= 4,
+    box: { left: left / bounds.width, top: top / bounds.height, right: right / bounds.width, bottom: bottom / bounds.height },
+    maxSpill: Math.max(0, -margin) / Math.max(bounds.width, bounds.height),
+    endsInFrame: y2 - y1 >= x2 - x1
+      ? top >= 0 && bottom <= bounds.height
+      : left >= 0 && right <= bounds.width,
+  };
+}
+
+function area(box: Box) {
+  return Math.max(0, box.right - box.left) * Math.max(0, box.bottom - box.top);
+}
+
+function intersection(a: Box, b: Box) {
+  return area({
+    left: Math.max(a.left, b.left),
+    top: Math.max(a.top, b.top),
+    right: Math.min(a.right, b.right),
+    bottom: Math.min(a.bottom, b.bottom),
+  });
+}
+
+function supportsCloseUpNoWear(detection: WearDetection | null): detection is WearDetection {
+  return detection !== null && detection.className === "insufficient" &&
+    detection.aspectRatio >= 1.9 && detection.endsInFrame && detection.maxSpill <= 0.02 &&
+    intersection(detection.box, { left: 0, top: 0, right: 1, bottom: 1 }) >= 0.96 * area(detection.box);
+}
+
+export async function analyzePreparedOutsole(
+  image: PreparedOutsoleImage,
+  detect: (view: PreparedOutsoleImage) => Promise<ArrayLike<number>>,
+): Promise<FootAnalysisResult> {
+  const smaller = await prepareSmallerOutsoleView(image);
+  const [full, scaled] = await Promise.all([
+    detect(image).then((output) => scoreOutsoleView(output, image.bounds)),
+    detect(smaller).then((output) => scoreOutsoleView(output, smaller.bounds)),
+  ]);
+  const candidates = [full, scaled].filter((view): view is WearDetection => view !== null && view.hasMargin)
+    .sort((a, b) => b.score - a.score);
+
+  const [best, contender] = candidates.filter((view) => view.aspectRatio >= 1.9);
+  if (best && (!contender || best.className === contender.className ||
+      best.score - contender.score >= MINIMUM_CLASS_MARGIN)) {
+    return { className: best.className, confidence: Number(best.score.toFixed(3)) };
+  }
+
+  // A wider detection needs support from both scales, each entirely inside the photo.
+  const [first, second] = candidates.filter((view) => view.aspectRatio >= 1.35 && view.score >= 0.4);
+  if (first && second && first.className === second.className && first.score >= 0.5) {
+    return { className: first.className, confidence: Number(first.score.toFixed(3)) };
+  }
+  // Tight framing can push the model box a few pixels past a visible sole.
+  // Allow a small side overhang only. The toe and heel must fit at both scales.
+  if (supportsCloseUpNoWear(full) && supportsCloseUpNoWear(scaled)) {
+    const overlap = intersection(full.box, scaled.box);
+    const union = area(full.box) + area(scaled.box) - overlap;
+    const score = Math.max(full.score, scaled.score);
+    if (score >= 0.6 && overlap >= 0.85 * union) {
+      return { className: "insufficient", confidence: Number(score.toFixed(3)) };
+    }
+  }
+  return unknown;
+}

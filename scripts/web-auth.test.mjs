@@ -190,6 +190,8 @@ test("protected writes require a verified session before reading input or reachi
   const dependency = {
     "@/lib/webAuth": { getWebSession: async () => null },
     "@/lib/outsoleStorage": {},
+    "@/lib/outsoleDecision": {},
+    "@/lib/outsoleInput": {},
     "@supabase/supabase-js": { createClient: () => ({
       from() { assert.fail("Signed-out requests must not access user data"); },
     }) },

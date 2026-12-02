@@ -1,3 +1,5 @@
+from functools import lru_cache
+from hashlib import file_digest
 from io import BytesIO
 import os
 from pathlib import Path
@@ -5,7 +7,7 @@ from typing import Optional
 
 import numpy as np
 import onnxruntime as ort
-from fastapi import FastAPI, File, HTTPException, UploadFile
+from fastapi import FastAPI, File, HTTPException, Request, UploadFile
 from PIL import Image, ImageOps
 
 
@@ -121,9 +123,44 @@ def to_result(detection: Optional[dict]) -> dict:
     }
 
 
+@lru_cache(maxsize=1)
+def model_sha256() -> str:
+    with MODEL_PATH.open("rb") as model:
+        return file_digest(model, "sha256").hexdigest()
+
+
 @app.get("/health")
 def health() -> dict:
-    return {"ok": True, "modelExists": MODEL_PATH.exists()}
+    exists = MODEL_PATH.is_file()
+    return {
+        "ok": exists,
+        "modelExists": exists,
+        "modelSha256": model_sha256() if exists else None,
+        "inputContract": "rgb-v1",
+    }
+
+
+@app.post("/predict/rgb-v1")
+async def predict_rgb(request: Request) -> list[float]:
+    if request.headers.get("content-type") != "application/octet-stream":
+        raise HTTPException(status_code=415, detail="RGB byte input is required.")
+
+    expected_size = INPUT_SIZE * INPUT_SIZE * 3
+    pixels = bytearray()
+    async for chunk in request.stream():
+        if len(pixels) + len(chunk) > expected_size:
+            raise HTTPException(status_code=422, detail="Unexpected RGB input size.")
+        pixels.extend(chunk)
+    if len(pixels) != expected_size:
+        raise HTTPException(status_code=422, detail="Unexpected RGB input size.")
+
+    rgb = np.frombuffer(pixels, dtype=np.uint8).reshape(INPUT_SIZE, INPUT_SIZE, 3)
+    tensor = np.ascontiguousarray(rgb.transpose(2, 0, 1)[None], dtype=np.float32)
+    tensor /= 255.0
+    output = get_session().run(["output0"], {"images": tensor})[0]
+    if output.shape != (1, MAX_DETECTIONS, 6) or not np.isfinite(output).all():
+        raise HTTPException(status_code=502, detail="Unexpected outsole model output.")
+    return output.reshape(-1).tolist()
 
 
 @app.post("/predict")

@@ -29,12 +29,6 @@ declare global {
   }
 }
 
-function formatConfidence(confidence: number | null) {
-  if (confidence === null) return "확인 필요";
-
-  return `${Math.round(confidence * 100)}%`;
-}
-
 function FootResultCard({
   imageUrl,
   onPhotoError,
@@ -59,7 +53,7 @@ function FootResultCard({
           {/* eslint-disable-next-line @next/next/no-img-element */}
           <img
             alt={`${title} 아웃솔 이미지`}
-            className="h-52 w-full object-cover"
+            className="h-52 w-full object-contain"
             src={imageUrl}
             referrerPolicy="no-referrer"
             onError={() => {
@@ -73,27 +67,16 @@ function FootResultCard({
           {title} 사진 다시 불러오기
         </button>
       )}
-      <div className="flex items-start justify-between gap-3">
-        <div>
-          <p className="text-xs text-[#94A3B8]">{title}</p>
-          <h2 className="mt-2 text-lg font-bold text-white">
-            {OUTSOLE_CLASS_LABEL[result.className]}
-          </h2>
-        </div>
-        <div className="rounded-2xl bg-[#1B242C] px-3 py-2 text-right">
-          <p className="text-[11px] text-[#94A3B8]">신뢰도</p>
-          <p className="mt-1 text-sm font-semibold text-[#1E7F4F]">
-            {formatConfidence(result.confidence)}
-          </p>
-        </div>
-      </div>
-      <p className="mt-5 text-sm leading-6 text-white">{copy.summary}</p>
-      <p className="mt-3 text-sm leading-6 text-[#2BE7A7]">
-        추천 유형: {copy.shoeType}
-      </p>
-      <p className="mt-3 text-sm leading-6 text-[#CBD5E1]">
-        {copy.recommendation}
-      </p>
+      <p className="text-xs text-[#94A3B8]">{title}</p>
+      <h2 className="mt-2 text-lg font-bold text-white">
+        {OUTSOLE_CLASS_LABEL[result.className]}
+      </h2>
+      <p className="mt-3 text-sm leading-6 text-[#CBD5E1]">{copy}</p>
+      {result.className === "unknown" && (
+        <Link className="mt-2 inline-flex min-h-11 items-center text-sm underline underline-offset-4" href="/shoe/outsole">
+          사진 다시 찍기
+        </Link>
+      )}
     </section>
   );
 }
