@@ -27,10 +27,10 @@ ShoePlan은 사용자가 등록한 러닝화 정보를 기반으로 교체 시�
 
 | Class          | Meaning     |
 | -------------- | ----------- |
-| `inside`       | 과회내 경향 |
-| `outside`      | 과회외 경향 |
-| `neutral`      | 중립        |
-| `insufficient` | 마모 부족   |
+| `inside`       | 과회내      |
+| `outside`      | 과회외      |
+| `neutral`      | 판별 불가   |
+| `insufficient` | 마모 없음   |
 
 ## 서비스 구조
 
