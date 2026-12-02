@@ -9,7 +9,7 @@ export function buildOutsoleShare(left: FootAnalysisResult, right: FootAnalysisR
   return {
     objectType: "feed",
     content: {
-      title: "ShoePlan: 아웃솔 분석 결과",
+      title: "ShoePlan 아웃솔 분석 결과 (베타)",
       description: `왼쪽 신발은 '${OUTSOLE_CLASS_LABEL[left.className]}', 오른쪽 신발은 '${OUTSOLE_CLASS_LABEL[right.className]}' 입니다.`,
       imageUrl: new URL("/rootImage.png", SITE_ORIGIN).href,
       link,
