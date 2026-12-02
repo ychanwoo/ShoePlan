@@ -1,4 +1,4 @@
-import { cookies } from "next/headers";
+import { getWebSession, privateResponseHeaders } from "@/lib/webAuth";
 import { NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
 
@@ -8,19 +8,19 @@ const supabase = createClient(
 );
 
 export async function GET(request: Request) {
-  const cookieStore = cookies();
-  const oauthId = (await cookieStore).get("oauthId")?.value;
+  const session = await getWebSession();
 
-  if (!oauthId) {
-    return NextResponse.json({ oauthId: null, profile: null, user: null });
+  if (!session) {
+    return NextResponse.json({ oauthId: null, profile: null, user: null }, { status: 401, headers: privateResponseHeaders });
   }
 
+  const { oauthId, provider } = session;
   const profileOnly = new URL(request.url).searchParams.get("view") === "profile";
   const [profileResult, userResult] = await Promise.all([
     supabase.from("user_profile").select("*").eq("oauth_id", oauthId).single(),
     profileOnly
       ? null
-      : supabase.from("users").select("*").eq("oauth_id", oauthId).single(),
+      : supabase.from("users").select("*").eq("oauth_id", oauthId).eq("provider", provider).single(),
   ]);
 
   if (profileResult.error) {
@@ -34,5 +34,5 @@ export async function GET(request: Request) {
     oauthId,
     profile: profileResult.data || null,
     user: userResult?.data || null,
-  });
+  }, { headers: privateResponseHeaders });
 }

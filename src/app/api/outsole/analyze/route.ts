@@ -1,4 +1,4 @@
-import { cookies } from "next/headers";
+import { getWebSession } from "@/lib/webAuth";
 import { NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
 import {
@@ -97,8 +97,7 @@ async function analyzeWithModelServer(
 
 export async function POST(req: Request) {
   try {
-    const cookieStore = await cookies();
-    const oauthId = cookieStore.get("oauthId")?.value;
+    const oauthId = (await getWebSession())?.oauthId;
 
     if (!oauthId) {
       return NextResponse.json(

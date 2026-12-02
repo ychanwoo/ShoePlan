@@ -1,12 +1,10 @@
-import { cookies } from "next/headers";
+import { getWebSession, privateResponseHeaders } from "@/lib/webAuth";
 import { NextResponse } from "next/server";
 
-// 로그인 전 oauthID 여부 확인
 export async function GET() {
-  const cookieStore = await cookies();
-  const oauthId = cookieStore.get("oauthId")?.value;
+  const oauthId = (await getWebSession())?.oauthId;
 
-  if (oauthId) return NextResponse.json({ isLoggedIn: true }, { status: 200 });
+  if (oauthId) return NextResponse.json({ isLoggedIn: true }, { status: 200, headers: privateResponseHeaders });
 
-  return NextResponse.json({ isLoggedIn: false }, { status: 401 });
+  return NextResponse.json({ isLoggedIn: false }, { status: 401, headers: privateResponseHeaders });
 }

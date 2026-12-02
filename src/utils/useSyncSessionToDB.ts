@@ -11,7 +11,7 @@ export default function useSyncSessionToDB(oauthId: string | null) {
     fetch("/api/syncSession", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ oauthId, sessionData }),
+      body: JSON.stringify({ sessionData }),
     })
       .then((res) => res.json())
       .then((data) => {

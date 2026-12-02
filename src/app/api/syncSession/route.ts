@@ -1,4 +1,4 @@
-// app/api/syncSession/route.ts
+import { getWebSession } from "@/lib/webAuth";
 import { NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
 
@@ -9,15 +9,26 @@ const supabase = createClient(
 
 export async function POST(req: Request) {
   try {
-    const { oauthId, sessionData } = await req.json();
-    if (!oauthId || !sessionData) {
+    const session = await getWebSession();
+    if (!session) {
+      return NextResponse.json({ error: "로그인이 필요합니다." }, { status: 401 });
+    }
+    const { oauthId } = session;
+    const { sessionData } = (await req.json().catch(() => null)) ?? {};
+    if (typeof sessionData !== "string" || !sessionData) {
       return NextResponse.json(
         { error: "Missing parameters" },
         { status: 400 },
       );
     }
 
-    const parsed = JSON.parse(sessionData);
+    let parsed;
+    try {
+      parsed = JSON.parse(sessionData);
+      if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) throw new Error();
+    } catch {
+      return NextResponse.json({ error: "Invalid session data" }, { status: 400 });
+    }
 
     // insert
     const { error: insertError } = await supabase.from("user_profile").upsert(
@@ -38,7 +49,7 @@ export async function POST(req: Request) {
 
     if (insertError) {
       console.error(insertError);
-      return NextResponse.json({ error: insertError.message }, { status: 500 });
+      return NextResponse.json({ error: "프로필을 저장하지 못했습니다." }, { status: 500 });
     }
 
     return NextResponse.json({ success: true });
