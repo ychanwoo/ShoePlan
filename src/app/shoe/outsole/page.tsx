@@ -69,6 +69,9 @@ export default function OutsolePage() {
   const [rightUpload, setRightUpload] = useState<UploadState>(emptyUpload);
   const leftUploadRef = useRef<UploadState>(emptyUpload());
   const rightUploadRef = useRef<UploadState>(emptyUpload());
+  const selectionVersion = useRef({ left: 0, right: 0 });
+  const pending = useRef({ left: false, right: false });
+  const [processing, setProcessing] = useState(false);
   const [message, setMessage] = useState("");
   const [retakeSides, setRetakeSides] = useState<OutsoleSide[]>([]);
   const [submitting, setSubmitting] = useState(false);
@@ -79,7 +82,10 @@ export default function OutsolePage() {
   }, [leftUpload, rightUpload]);
 
   useEffect(() => {
+    const versions = selectionVersion.current;
     return () => {
+      versions.left++;
+      versions.right++;
       revokePreview(leftUploadRef.current);
       revokePreview(rightUploadRef.current);
     };
@@ -103,22 +109,34 @@ export default function OutsolePage() {
     (side: OutsoleSide) => (event: ChangeEvent<HTMLInputElement>) => {
       const file = event.target.files?.[0];
       if (!file) return;
-
+      const version = ++selectionVersion.current[side];
+      pending.current[side] = true;
+      setProcessing(true);
       setMessage("분석용 이미지로 최적화하는 중입니다...");
       import("./compressImage")
         .then(({ compressImageForAnalyze }) => compressImageForAnalyze(file))
         .then((compressedFile) => {
+          if (selectionVersion.current[side] !== version) return;
           updateUpload(side, compressedFile, file.name);
           setMessage("");
         })
         .catch((error) => {
+          if (selectionVersion.current[side] !== version) return;
           console.error("Outsole image compression error:", error);
           setMessage("이미지를 처리하지 못했습니다. 다른 사진으로 시도해주세요.");
+        })
+        .finally(() => {
+          if (selectionVersion.current[side] !== version) return;
+          pending.current[side] = false;
+          setProcessing(pending.current.left || pending.current.right);
         });
       event.target.value = "";
     };
 
   const resetUpload = (side: OutsoleSide) => {
+    selectionVersion.current[side]++;
+    pending.current[side] = false;
+    setProcessing(pending.current.left || pending.current.right);
     const setter = side === "left" ? setLeftUpload : setRightUpload;
     setRetakeSides((current) => current.filter((item) => item !== side));
 
@@ -130,6 +148,7 @@ export default function OutsolePage() {
   };
 
   const swapUploads = () => {
+    if (pending.current.left || pending.current.right) return;
     setLeftUpload(rightUpload);
     setRightUpload(leftUpload);
     setRetakeSides((current) => current.map((side) => side === "left" ? "right" : "left"));
@@ -137,6 +156,7 @@ export default function OutsolePage() {
   };
 
   const analyze = async () => {
+    if (pending.current.left || pending.current.right) return;
     if (!leftUpload.file || !rightUpload.file) {
       setMessage("왼쪽과 오른쪽 아웃솔 사진을 모두 업로드해주세요.");
       return;
@@ -265,7 +285,7 @@ export default function OutsolePage() {
 
           <button
             className="flex min-h-10 w-full items-center justify-center gap-2 rounded-[14px] border border-white/10 bg-[#27323A] px-4 text-sm font-semibold text-[#CBD5E1] transition disabled:opacity-40 active:scale-[0.98]"
-            disabled={!leftUpload.file || !rightUpload.file}
+            disabled={processing || !leftUpload.file || !rightUpload.file}
             onClick={swapUploads}
             type="button"
           >
@@ -275,7 +295,7 @@ export default function OutsolePage() {
 
           <button
             className="flex min-h-11 w-full items-center justify-center gap-2 rounded-[14px] bg-[#1E7F4F] px-4 font-semibold text-white shadow-lg transition disabled:opacity-60 active:scale-[0.98]"
-            disabled={submitting || !canAnalyze || retakeSides.length > 0}
+            disabled={submitting || processing || !canAnalyze || retakeSides.length > 0}
             onClick={analyze}
             type="button"
           >
