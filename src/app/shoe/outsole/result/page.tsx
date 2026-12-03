@@ -1,8 +1,5 @@
 "use client";
 
-import HeaderBar from "@/components/common/HeaderBar";
-import Loading from "@/components/common/Loading";
-import TabBar from "@/components/common/TabBar";
 import {
   clearLegacyOutsoleResult,
   type FootAnalysisResult,
@@ -12,10 +9,17 @@ import {
 } from "@/lib/outsoleAnalysis";
 import { buildOutsoleShare } from "@/lib/outsoleShare";
 import type { KakaoShareParams } from "@/types/kakaoShareParams";
-import { AlertTriangle, House, Share, Sparkles } from "lucide-react";
+import { LoaderCircle, Share } from "lucide-react";
 import Link from "next/link";
 import Script from "next/script";
 import { useEffect, useRef, useState } from "react";
+import {
+  outsolePairClass,
+  outsolePhotoClass,
+  outsolePrimaryClass,
+  OutsoleScreen,
+  outsoleTextActionClass,
+} from "../OutsoleScreen";
 
 declare global {
   interface Window {
@@ -27,6 +31,13 @@ declare global {
       };
     };
   }
+}
+
+function confidenceAsPercent({ className, confidence }: FootAnalysisResult) {
+  return className !== "unknown" && confidence !== null &&
+    Number.isFinite(confidence) && confidence >= 0 && confidence <= 1
+    ? Math.round(confidence * 100)
+    : null;
 }
 
 function FootResultCard({
@@ -44,16 +55,17 @@ function FootResultCard({
 }) {
   const [photoFailed, setPhotoFailed] = useState(false);
   const copy = OUTSOLE_RESULT_COPY[result.className];
+  const confidencePercent = confidenceAsPercent(result);
 
   return (
-    <section className="shoeplan-card rounded-2xl bg-[#242E35] p-4">
-      {imageUrl && !photoFailed ? (
-        <div className="mb-4 overflow-hidden rounded-2xl bg-[#1B242C]">
-          {/* Uploaded outsole image from Supabase Storage. */}
-          {/* eslint-disable-next-line @next/next/no-img-element */}
+    <section className="min-w-0 text-center" aria-label={`${title} 신발`}>
+      <h2 className="mb-2 text-sm font-semibold text-slate-100">{title}</h2>
+      <div className={`${outsolePhotoClass} aspect-[2/3]`}>
+        {imageUrl && !photoFailed ? (
+          // eslint-disable-next-line @next/next/no-img-element
           <img
-            alt={`${title} 아웃솔 이미지`}
-            className="h-52 w-full object-contain"
+            alt={`${title} 신발 아웃솔 이미지`}
+            className="h-full w-full object-contain"
             src={imageUrl}
             referrerPolicy="no-referrer"
             onError={() => {
@@ -61,21 +73,21 @@ function FootResultCard({
               onPhotoError();
             }}
           />
-        </div>
-      ) : (
-        <button type="button" onClick={onPhotoRetry} className="mb-4 block min-h-10 text-sm text-[#CBD5E1] underline underline-offset-4">
-          {title} 사진 다시 불러오기
-        </button>
-      )}
-      <p className="text-xs text-[#94A3B8]">{title}</p>
-      <h2 className="mt-2 text-lg font-bold text-white">
-        {OUTSOLE_CLASS_LABEL[result.className]}
-      </h2>
-      <p className="mt-3 text-sm leading-6 text-[#CBD5E1]">{copy}</p>
+        ) : (
+          <button type="button" onClick={onPhotoRetry} className={outsoleTextActionClass}>
+            사진 다시 불러오기<span className="sr-only"> ({title})</span>
+          </button>
+        )}
+      </div>
+      <div className="mt-2.5 flex flex-wrap items-baseline justify-center gap-x-2 gap-y-0.5">
+        <h3 className="break-keep text-base font-semibold text-white">{OUTSOLE_CLASS_LABEL[result.className]}</h3>
+        {confidencePercent !== null && (
+          <span className="whitespace-nowrap text-xs tabular-nums text-[#A6DDBE]">신뢰도 {confidencePercent}%</span>
+        )}
+      </div>
+      <p className="mt-1 px-1 text-xs leading-5 break-keep text-slate-300">{copy}</p>
       {result.className === "unknown" && (
-        <Link className="mt-2 inline-flex min-h-11 items-center text-sm underline underline-offset-4" href="/shoe/outsole">
-          사진 다시 찍기
-        </Link>
+        <Link className={outsoleTextActionClass} href="/shoe/outsole">사진 다시 찍기</Link>
       )}
     </section>
   );
@@ -141,30 +153,34 @@ export default function OutsoleResultPage() {
     if (result) window.Kakao.Share.sendDefault(buildOutsoleShare(result.left, result.right));
   };
 
-  if (completedRequest < 0) return <Loading />;
-
   if (!result) {
     return (
-      <>
-        <HeaderBar title="Result" hideBackBtn />
-        <div className="flex h-[calc(100vh-11vh)] flex-col items-center justify-center gap-4 px-6 text-center text-[#CBD5E1]">
-          <AlertTriangle className="text-[#94A3B8]" size={34} />
-          <p className="text-white">{error || "저장된 분석 결과가 없어요."}</p>
-          {error && <button type="button" onClick={retryPhotos} className="min-h-11 underline">결과 다시 불러오기</button>}
-          <Link
-            className="flex min-h-11 min-w-29 items-center justify-center rounded-2xl bg-[#1E7F4F] px-5 text-sm text-white"
-            href="/shoe/outsole"
-          >
-            다시 분석하기
-          </Link>
-        </div>
-        <TabBar />
-      </>
+      <OutsoleScreen title="Analysis Results">
+        <h1 className="sr-only">아웃솔 분석 결과</h1>
+        {completedRequest < 0 ? (
+          <p className="mt-12 flex items-center justify-center gap-2 text-sm text-slate-300" role="status">
+            <LoaderCircle aria-hidden="true" className="animate-spin" size={17} />
+            분석 결과를 불러오는 중…
+          </p>
+        ) : (
+          <div className="mt-12 flex flex-col items-center gap-3 text-center">
+            <p className="text-slate-100" role={error ? "alert" : undefined}>
+              {error || "저장된 분석 결과가 없어요."}
+            </p>
+            {error && (
+              <button type="button" onClick={retryPhotos} className={outsoleTextActionClass}>
+                결과 다시 불러오기
+              </button>
+            )}
+            <Link className={outsolePrimaryClass} href="/shoe/outsole">분석하러 가기</Link>
+          </div>
+        )}
+      </OutsoleScreen>
     );
   }
 
   return (
-    <>
+    <OutsoleScreen title="Analysis Results">
       <Script
         src="https://t1.kakaocdn.net/kakao_js_sdk/2.7.2/kakao.min.js"
         integrity="sha384-TiCUE00h649CAMonG018J2ujOgDKW/kVWlChEuu4jK2vxfAAD0eZxzCKakxg55G4"
@@ -186,59 +202,41 @@ export default function OutsoleResultPage() {
           }
         }}
       />
-      <HeaderBar title="Result" hideBackBtn />
-
-      <div className="h-[calc(100vh-11vh)] overflow-y-auto px-5 pt-7 pb-32 text-[#CBD5E1]">
-        <div className="mx-auto flex w-full max-w-92.5 flex-col gap-5">
-          <section className="text-center">
-            <div className="mx-auto mb-3 flex h-11 w-11 items-center justify-center rounded-full bg-[#1E7F4F]/20 text-[#1E7F4F]">
-              <Sparkles size={22} />
-            </div>
-            <p className="text-sm text-[#94A3B8]">Outsole Analysis · 베타</p>
-            <h1 className="mt-2 text-xl font-bold text-white">
-              아웃솔 분석 결과
-            </h1>
-            <p className="mt-2 text-sm text-[#CBD5E1]">밑창 사진을 바탕으로 한 참고 결과예요.</p>
-          </section>
-
-          <FootResultCard
-            key={`left-${completedRequest}`}
-            imageUrl={result.leftImageUrl}
-            onPhotoError={refreshExpiredPhotos}
-            onPhotoRetry={retryPhotos}
-            result={result.left}
-            title="왼쪽 신발"
-          />
-          <FootResultCard
-            key={`right-${completedRequest}`}
-            imageUrl={result.rightImageUrl}
-            onPhotoError={refreshExpiredPhotos}
-            onPhotoRetry={retryPhotos}
-            result={result.right}
-            title="오른쪽 신발"
-          />
-
-          <div className="mx-auto flex w-full max-w-74 flex-wrap justify-center gap-3 pt-2">
-            <button
-              className="flex min-h-11 min-w-29 items-center justify-center rounded-2xl bg-[#6B7280] px-4 text-sm text-white hover:bg-[#6b7280cc]"
-              onClick={shareToKakao}
-              type="button"
-            >
-              <Share className="mr-1" size={15} />
-              Share
-            </button>
-            <Link
-              className="flex min-h-11 min-w-29 items-center justify-center rounded-2xl bg-[#1E7F4F] px-4 text-sm font-light text-white hover:bg-[#196e43]"
-              href="/home"
-            >
-              <House className="mr-1" size={15} />
-              Home
-            </Link>
-          </div>
-        </div>
+      <h1 className="sr-only">아웃솔 분석 결과</h1>
+      <div className={outsolePairClass} aria-label="좌우 아웃솔 비교">
+        <FootResultCard
+          key={`left-${completedRequest}`}
+          imageUrl={result.leftImageUrl}
+          onPhotoError={refreshExpiredPhotos}
+          onPhotoRetry={retryPhotos}
+          result={result.left}
+          title="왼쪽"
+        />
+        <FootResultCard
+          key={`right-${completedRequest}`}
+          imageUrl={result.rightImageUrl}
+          onPhotoError={refreshExpiredPhotos}
+          onPhotoRetry={retryPhotos}
+          result={result.right}
+          title="오른쪽"
+        />
       </div>
 
-      <TabBar />
-    </>
+      <section className="mt-4 border-b border-white/10 px-1 pb-4 break-keep" aria-labelledby="outsole-result-guide">
+        <h2 id="outsole-result-guide" className="text-sm font-semibold text-slate-100">결과 읽는 법</h2>
+        <p className="mt-1.5 text-sm leading-6 text-slate-300">
+          {[result.left, result.right].some((foot) => confidenceAsPercent(foot) !== null)
+            ? "신뢰도는 밑창 사진이 해당 판정에 얼마나 부합하는지 모델이 매긴 점수예요. 사진 각도나 조명에 따라 달라질 수 있어요."
+            : "밑창 사진을 바탕으로 한 참고 결과예요."}
+        </p>
+      </section>
+      <div className="mt-4 flex flex-col items-center gap-1">
+        <Link className={outsolePrimaryClass} href="/shoe/outsole">다시 분석하기</Link>
+        <button className={outsoleTextActionClass} onClick={shareToKakao} type="button">
+          <Share aria-hidden="true" size={15} />
+          공유하기
+        </button>
+      </div>
+    </OutsoleScreen>
   );
 }
