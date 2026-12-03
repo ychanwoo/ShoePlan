@@ -1,19 +1,17 @@
 "use client";
 
-import HeaderBar from "@/components/common/HeaderBar";
-import TabBar from "@/components/common/TabBar";
-import { OUTSOLE_RETAKE_GUIDANCE, OUTSOLE_TIMEOUT_MESSAGE, type OutsoleSide } from "@/lib/outsoleAnalysis";
+import { OUTSOLE_TIMEOUT_MESSAGE, type OutsoleSide } from "@/lib/outsoleAnalysis";
+import { ArrowLeftRight, Camera, Info, LoaderCircle, X } from "lucide-react";
 import Link from "next/link";
-import {
-  CheckCircle2,
-  ImagePlus,
-  Lightbulb,
-  LoaderCircle,
-  RotateCcw,
-  Sparkles,
-} from "lucide-react";
 import { useRouter } from "next/navigation";
-import { ChangeEvent, useEffect, useRef, useState } from "react";
+import { type ChangeEvent, useEffect, useRef, useState } from "react";
+import {
+  outsolePairClass,
+  outsolePhotoClass,
+  outsolePrimaryClass,
+  OutsoleScreen,
+  outsoleTextActionClass,
+} from "./OutsoleScreen";
 
 interface AnalyzeResponse {
   success?: boolean;
@@ -23,391 +21,243 @@ interface AnalyzeResponse {
 
 interface UploadState {
   file: File | null;
-  fileName: string;
-  previewUrl: string | null;
+  name: string;
+  preview: string | null;
+  processing: boolean;
+  error: string;
 }
 
-const MIN_LOADING_MS = 3000;
-
-function delay(ms: number) {
-  return new Promise((resolve) => window.setTimeout(resolve, ms));
-}
-
-function emptyUpload(): UploadState {
-  return {
-    file: null,
-    fileName: "",
-    previewUrl: null,
-  };
-}
-
-function revokePreview(upload: UploadState) {
-  if (upload.previewUrl?.startsWith("blob:")) {
-    URL.revokeObjectURL(upload.previewUrl);
-  }
-}
+const EMPTY_UPLOAD: UploadState = { file: null, name: "", preview: null, processing: false, error: "" };
+const SIDES = ["left", "right"] as const;
+const SIDE_LABEL = { left: "왼쪽", right: "오른쪽" };
 
 async function readJsonResponse(response: Response): Promise<AnalyzeResponse> {
   if (response.status === 504) return { error: OUTSOLE_TIMEOUT_MESSAGE };
-  const text = await response.text();
+  if (response.status === 413) return { error: "이미지 용량이 너무 큽니다. 사진을 조금 작게 줄여 다시 시도해주세요." };
 
   try {
-    return text ? (JSON.parse(text) as AnalyzeResponse) : {};
+    return (await response.json()) as AnalyzeResponse;
   } catch {
-    return {
-      error:
-        response.status === 413
-          ? "이미지 용량이 너무 큽니다. 사진을 조금 작게 줄여 다시 시도해주세요."
-          : "분석을 완료하지 못했습니다. 잠시 후 다시 시도해주세요.",
-    };
+    return {};
   }
 }
 
 export default function OutsolePage() {
   const router = useRouter();
-  const [leftUpload, setLeftUpload] = useState<UploadState>(emptyUpload);
-  const [rightUpload, setRightUpload] = useState<UploadState>(emptyUpload);
-  const leftUploadRef = useRef<UploadState>(emptyUpload());
-  const rightUploadRef = useRef<UploadState>(emptyUpload());
-  const selectionVersion = useRef({ left: 0, right: 0 });
-  const pending = useRef({ left: false, right: false });
-  const [processing, setProcessing] = useState(false);
-  const [message, setMessage] = useState("");
+  const [uploads, setUploads] = useState({ left: EMPTY_UPLOAD, right: EMPTY_UPLOAD });
+  const uploadsRef = useRef(uploads);
+  const selection = useRef({ left: 0, right: 0 });
   const [retakeSides, setRetakeSides] = useState<OutsoleSide[]>([]);
+  const [error, setError] = useState("");
   const [submitting, setSubmitting] = useState(false);
 
   useEffect(() => {
-    leftUploadRef.current = leftUpload;
-    rightUploadRef.current = rightUpload;
-  }, [leftUpload, rightUpload]);
-
-  useEffect(() => {
-    const versions = selectionVersion.current;
+    const pendingSelections = selection.current;
     return () => {
-      versions.left++;
-      versions.right++;
-      revokePreview(leftUploadRef.current);
-      revokePreview(rightUploadRef.current);
+      for (const side of SIDES) {
+        pendingSelections[side]++;
+        const preview = uploadsRef.current[side].preview;
+        if (preview) URL.revokeObjectURL(preview);
+      }
     };
   }, []);
 
-  const updateUpload = (side: OutsoleSide, file: File, fileName = file.name) => {
-    const setter = side === "left" ? setLeftUpload : setRightUpload;
-    setRetakeSides((current) => current.filter((item) => item !== side));
+  function updateUpload(side: OutsoleSide, upload: UploadState) {
+    const previous = uploadsRef.current[side].preview;
+    uploadsRef.current = { ...uploadsRef.current, [side]: upload };
+    setUploads(uploadsRef.current);
+    if (previous && previous !== upload.preview) URL.revokeObjectURL(previous);
+  }
 
-    setter((prev) => {
-      revokePreview(prev);
-      return {
-        file,
-        fileName,
-        previewUrl: URL.createObjectURL(file),
-      };
-    });
-  };
-
-  const handleFileChange =
-    (side: OutsoleSide) => (event: ChangeEvent<HTMLInputElement>) => {
-      const file = event.target.files?.[0];
-      if (!file) return;
-      const version = ++selectionVersion.current[side];
-      pending.current[side] = true;
-      setProcessing(true);
-      setMessage("분석용 이미지로 최적화하는 중입니다...");
-      import("./compressImage")
-        .then(({ compressImageForAnalyze }) => compressImageForAnalyze(file))
-        .then((compressedFile) => {
-          if (selectionVersion.current[side] !== version) return;
-          updateUpload(side, compressedFile, file.name);
-          setMessage("");
-        })
-        .catch((error) => {
-          if (selectionVersion.current[side] !== version) return;
-          console.error("Outsole image compression error:", error);
-          setMessage("이미지를 처리하지 못했습니다. 다른 사진으로 시도해주세요.");
-        })
-        .finally(() => {
-          if (selectionVersion.current[side] !== version) return;
-          pending.current[side] = false;
-          setProcessing(pending.current.left || pending.current.right);
-        });
-      event.target.value = "";
-    };
-
-  const resetUpload = (side: OutsoleSide) => {
-    selectionVersion.current[side]++;
-    pending.current[side] = false;
-    setProcessing(pending.current.left || pending.current.right);
-    const setter = side === "left" ? setLeftUpload : setRightUpload;
-    setRetakeSides((current) => current.filter((item) => item !== side));
-
-    setter((prev) => {
-      revokePreview(prev);
-      return emptyUpload();
-    });
-    setMessage("");
-  };
-
-  const swapUploads = () => {
-    if (pending.current.left || pending.current.right) return;
-    setLeftUpload(rightUpload);
-    setRightUpload(leftUpload);
-    setRetakeSides((current) => current.map((side) => side === "left" ? "right" : "left"));
-    setMessage("");
-  };
-
-  const analyze = async () => {
-    if (pending.current.left || pending.current.right) return;
-    if (!leftUpload.file || !rightUpload.file) {
-      setMessage("왼쪽과 오른쪽 아웃솔 사진을 모두 업로드해주세요.");
-      return;
+  async function selectFile(side: OutsoleSide, event: ChangeEvent<HTMLInputElement>) {
+    const file = event.target.files?.[0];
+    if (!file) return;
+    event.target.value = "";
+    const version = ++selection.current[side];
+    setError("");
+    updateUpload(side, { ...uploadsRef.current[side], processing: true, error: "" });
+    try {
+      const { compressImageForAnalyze } = await import("./compressImage");
+      const compressed = await compressImageForAnalyze(file);
+      if (selection.current[side] !== version) return;
+      updateUpload(side, {
+        file: compressed,
+        name: file.name,
+        preview: URL.createObjectURL(compressed),
+        processing: false,
+        error: "",
+      });
+      setRetakeSides((current) => current.filter((item) => item !== side));
+    } catch {
+      if (selection.current[side] !== version) return;
+      updateUpload(side, {
+        ...uploadsRef.current[side],
+        processing: false,
+        error: "사진을 읽을 수 없어요. 다른 사진을 선택해주세요.",
+      });
     }
+  }
 
+  function resetUpload(side: OutsoleSide) {
+    selection.current[side]++;
+    updateUpload(side, EMPTY_UPLOAD);
+    setRetakeSides((current) => current.filter((item) => item !== side));
+    setError("");
+  }
+
+  const processing = SIDES.some((side) => uploads[side].processing);
+  const bothSelected = Boolean(uploads.left.file && uploads.right.file);
+  const canSwap = bothSelected && !processing && !submitting;
+  const canAnalyze = canSwap && !retakeSides.length && !SIDES.some((side) => uploads[side].error);
+
+  function swapUploads() {
+    if (!canSwap) return;
+    const { left, right } = uploadsRef.current;
+    uploadsRef.current = { left: right, right: left };
+    setUploads(uploadsRef.current);
+    setRetakeSides((current) => current.map((side) => side === "left" ? "right" : "left"));
+    setError("");
+  }
+
+  async function analyze() {
+    const { left, right } = uploadsRef.current;
+    if (!canAnalyze || left.processing || right.processing || !left.file || !right.file) return;
     setSubmitting(true);
-    setMessage("");
-
-    const minimumLoading = delay(MIN_LOADING_MS);
+    setError("");
 
     try {
       const formData = new FormData();
-      formData.append("leftImage", leftUpload.file);
-      formData.append("rightImage", rightUpload.file);
-
-      const response = await fetch("/api/outsole/analyze", {
-        method: "POST",
-        body: formData,
-      });
-
+      formData.append("leftImage", left.file);
+      formData.append("rightImage", right.file);
+      const response = await fetch("/api/outsole/analyze", { method: "POST", body: formData });
       const data = await readJsonResponse(response);
-      await minimumLoading;
 
-      if (response.status === 422 && Array.isArray(data.retakeSides) && data.retakeSides.length > 0) {
+      if (response.status === 422 && data.retakeSides?.length) {
         setRetakeSides(data.retakeSides);
-        setSubmitting(false);
+      } else if (response.ok && data.success) {
+        router.push("/shoe/outsole/result");
         return;
+      } else {
+        setError(data.error ?? "분석을 완료하지 못했어요. 잠시 후 다시 시도해주세요.");
       }
-
-      if (!response.ok || !data.success) {
-        throw new Error(
-          data.error ??
-            "분석을 완료하지 못했습니다. 잠시 후 다시 시도해주세요.",
-        );
-      }
-
-      router.push("/shoe/outsole/result");
-    } catch (error) {
-      await minimumLoading;
-      console.error("Outsole analyze request error:", error);
-      setMessage(
-        error instanceof Error
-          ? error.message
-          : "분석을 완료하지 못했습니다. 잠시 후 다시 시도해주세요.",
-      );
-      setSubmitting(false);
+    } catch {
+      setError("분석을 완료하지 못했어요. 잠시 후 다시 시도해주세요.");
     }
-  };
 
-  if (submitting) {
-    return (
-      <div className="flex h-screen flex-col items-center justify-center bg-[#2F3941] text-[#CBD5E1]">
-        <div className="mb-4 h-10 w-10 animate-spin rounded-full border-4 border-[#1E7F4F] border-t-transparent" />
-        <p role="status">아웃솔 마모 패턴을 분석 중이에요…</p>
-      </div>
-    );
+    setSubmitting(false);
   }
 
-  const canAnalyze = Boolean(leftUpload.file && rightUpload.file);
-
   return (
-    <>
-      <HeaderBar title="Outsole" />
+    <OutsoleScreen title="Outsole Analysis">
+      <h1 className="sr-only">Outsole Analysis</h1>
+      <section className="break-keep" aria-labelledby="outsole-photo-tips">
+        <h2 id="outsole-photo-tips" className="text-sm font-semibold text-slate-100">촬영 안내</h2>
+        <p className="mt-1.5 text-sm leading-6 text-slate-300">
+          밝은 곳에서 밑창 전체가 보이도록 정면에서 찍어주세요.
+        </p>
+        <p className="text-sm leading-6 text-slate-300">
+          왼쪽과 오른쪽을 한 장씩 올려주세요. 좌우가 바뀌면 결과가 달라질 수 있어요.
+        </p>
+      </section>
 
-      <div className="h-[calc(100vh-11vh)] overflow-y-auto px-5 pt-5 pb-32">
-        <div className="mx-auto flex w-full max-w-92.5 flex-col gap-4">
-          <section className="shoeplan-card rounded-2xl bg-[#242E35] p-4 text-[#CBD5E1]">
-            <p className="text-xs text-[#94A3B8]">Outsole Check · 베타</p>
-            <h1 className="mt-2 text-lg font-bold text-white">
-              좌우 밑창의 마모를 살펴봐요
-            </h1>
-            <div className="mt-4 flex flex-col gap-2 text-sm leading-5">
-              <div className="flex items-start gap-2">
-                <CheckCircle2
-                  className="mt-0.5 shrink-0 text-[#1E7F4F]"
-                  size={16}
-                />
-                <p>왼쪽과 오른쪽 신발의 밑창을 한 장씩 찍어주세요.</p>
-              </div>
-              <div className="flex items-start gap-2">
-                <CheckCircle2
-                  className="mt-0.5 shrink-0 text-[#1E7F4F]"
-                  size={16}
-                />
-                <p>좌우를 바꿔 올리면 결과가 다르게 보일 수 있어요.</p>
-              </div>
-              <div className="flex items-start gap-2">
-                <CheckCircle2
-                  className="mt-0.5 shrink-0 text-[#1E7F4F]"
-                  size={16}
-                />
-                <p>밝은 곳에서 밑창 전체가 보이도록 정면으로 찍어주세요.</p>
-              </div>
-            </div>
-          </section>
-
-          <section className="rounded-2xl border border-[#60A5FA]/25 bg-[#1D2E3A] p-4 text-[#CBD5E1] shadow-lg shadow-black/10">
-            <div className="flex gap-2">
-              <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-[#60A5FA]/15 text-[#60A5FA]">
-                <Lightbulb size={16} />
-              </div>
-              <div>
-                <p className="text-sm font-bold text-white">깨알 지식</p>
-                <p className="mt-2 text-sm leading-6 text-[#D8E6F3]">
-                  많은 러너가 착지 초기에 뒤꿈치 바깥쪽부터 닿습니다. 바깥쪽
-                  마모는 자연스러운 착지 과정일 수 있습니다.
-                </p>
-              </div>
-            </div>
-          </section>
-
-          <UploadCard
-            label="왼쪽 신발"
-            needsRetake={retakeSides.includes("left")}
-            onChange={handleFileChange("left")}
-            onReset={() => resetUpload("left")}
-            upload={leftUpload}
+      <div className={`mt-3 ${outsolePairClass}`} aria-label="좌우 밑창 사진">
+        {SIDES.map((side) => (
+          <UploadSlot
+            key={side}
+            label={SIDE_LABEL[side]}
+            upload={uploads[side]}
+            needsRetake={retakeSides.includes(side)}
+            disabled={submitting}
+            onChange={(event) => void selectFile(side, event)}
+            onReset={() => resetUpload(side)}
           />
-          <UploadCard
-            label="오른쪽 신발"
-            needsRetake={retakeSides.includes("right")}
-            onChange={handleFileChange("right")}
-            onReset={() => resetUpload("right")}
-            upload={rightUpload}
-          />
-
-          <button
-            className="flex min-h-10 w-full items-center justify-center gap-2 rounded-[14px] border border-white/10 bg-[#27323A] px-4 text-sm font-semibold text-[#CBD5E1] transition disabled:opacity-40 active:scale-[0.98]"
-            disabled={processing || !leftUpload.file || !rightUpload.file}
-            onClick={swapUploads}
-            type="button"
-          >
-            <RotateCcw size={16} />
-            왼쪽/오른쪽 이미지 바꾸기
-          </button>
-
-          <button
-            className="flex min-h-11 w-full items-center justify-center gap-2 rounded-[14px] bg-[#1E7F4F] px-4 font-semibold text-white shadow-lg transition disabled:opacity-60 active:scale-[0.98]"
-            disabled={submitting || processing || !canAnalyze || retakeSides.length > 0}
-            onClick={analyze}
-            type="button"
-          >
-            {submitting ? (
-              <LoaderCircle className="animate-spin" size={18} />
-            ) : (
-              <Sparkles size={18} />
-            )}
-            {submitting ? "분석 중..." : "분석 실행"}
-          </button>
-
-          {retakeSides.length > 0 && (
-            <p role="alert" className="text-center text-sm text-amber-200">
-              {retakeSides.length === 2 ? "양쪽" : retakeSides[0] === "left" ? "왼쪽" : "오른쪽"} 신발 사진을 다시 올려주세요.
-            </p>
-          )}
-
-          {!canAnalyze ? (
-            <p className="text-center text-xs text-[#94A3B8]">
-              정확한 비교를 위해 두 장 모두 업로드해야 분석할 수 있어요.
-            </p>
-          ) : null}
-
-          <Link className="self-center py-2 text-sm underline underline-offset-4" href="/shoe/outsole/result">
-            최근 분석 결과 보기
-          </Link>
-
-          {message ? (
-            <p role="status" className="text-center text-sm font-medium text-[#CBD5E1]">
-              {message}
-            </p>
-          ) : null}
-        </div>
+        ))}
       </div>
 
-      <TabBar />
-    </>
+      <div className="mt-3 flex flex-col items-center gap-2">
+        {bothSelected && (
+          <button className={outsoleTextActionClass} disabled={!canSwap} onClick={swapUploads} type="button">
+            <ArrowLeftRight aria-hidden="true" size={15} />
+            좌우 바꾸기
+          </button>
+        )}
+        {error && <p className="text-center text-sm leading-5 text-amber-200" role="alert">{error}</p>}
+        <button className={outsolePrimaryClass} disabled={!canAnalyze} onClick={analyze} type="button">
+          {submitting && <LoaderCircle aria-hidden="true" className="animate-spin" size={17} />}
+          {submitting ? "분석 중…" : error === OUTSOLE_TIMEOUT_MESSAGE ? "다시 시도하기" : "분석하기"}
+        </button>
+        {submitting && <p className="text-sm text-slate-300" role="status">밑창 사진 두 장을 분석하고 있어요.</p>}
+        <Link className={outsoleTextActionClass} href="/shoe/outsole/result">최근 결과 보기</Link>
+      </div>
+
+      <aside className="mt-3 flex gap-2.5 border-t border-white/10 px-1 pt-3.5 break-keep">
+        <Info aria-hidden="true" className="mt-0.5 shrink-0 text-[#A6DDBE]" size={16} />
+        <div>
+          <h2 className="text-sm font-semibold text-slate-100">바깥쪽 마모</h2>
+          <p className="mt-1 text-sm leading-6 text-slate-300">
+            달릴 때 뒤꿈치 바깥쪽이 먼저 닿는 경우가 있어요. 이 때문에 밑창 바깥쪽에 자연스럽게 마모가 생길 수 있어요.
+          </p>
+        </div>
+      </aside>
+    </OutsoleScreen>
   );
 }
 
-function UploadCard({
-  label,
-  needsRetake,
-  onChange,
-  onReset,
-  upload,
+function UploadSlot({
+  label, upload, needsRetake, disabled, onChange, onReset,
 }: {
   label: string;
+  upload: UploadState;
   needsRetake: boolean;
+  disabled: boolean;
   onChange: (event: ChangeEvent<HTMLInputElement>) => void;
   onReset: () => void;
-  upload: UploadState;
 }) {
+  const action = needsRetake || upload.error ? "사진 다시 올리기" : upload.preview ? "사진 변경" : "사진 추가";
   return (
-    <section className="shoeplan-card rounded-2xl bg-[#242E35] p-4 text-[#CBD5E1]">
-      <div className="mb-3 flex items-center justify-between">
-        <div>
-          <p className="text-xs text-[#94A3B8]">Required</p>
-          <h2 className="mt-1 text-base font-bold text-white">{label}</h2>
-        </div>
-        {upload.file ? (
+    <section className="min-w-0 text-center" aria-label={`${label} 신발`}>
+      <h2 className="mb-2 text-sm font-semibold text-slate-100">{label}</h2>
+      <div className="relative">
+        <label className={`group relative block rounded-xl focus-within:ring-2 focus-within:ring-emerald-300 focus-within:ring-offset-2 focus-within:ring-offset-[#242E35] ${disabled ? "" : "cursor-pointer"}`}>
+          <input
+            accept="image/*"
+            aria-label={`${label} ${action}`}
+            className="sr-only"
+            disabled={disabled}
+            onChange={onChange}
+            type="file"
+          />
+          <span className={`${outsolePhotoClass} relative aspect-[3/4] border ${needsRetake ? "border-amber-300/45" : "border-white/10"}`}>
+            {upload.preview ? (
+              // eslint-disable-next-line @next/next/no-img-element
+              <img alt={`${label} 신발 아웃솔 이미지`} className="h-full w-full object-contain" src={upload.preview} />
+            ) : (
+              <Camera aria-hidden="true" className="text-slate-400" size={25} strokeWidth={1.5} />
+            )}
+          </span>
+          <span className="flex min-h-11 items-center justify-center px-1 text-sm font-medium text-slate-200 group-hover:underline">
+            {action}
+          </span>
+        </label>
+        {upload.preview && (
           <button
-            aria-label={`${label} 이미지 다시 선택`}
-            className="text-[#CBD5E1] transition hover:text-white"
+            aria-label={`${label} 사진 제거`}
+            className="absolute top-0 right-0 grid size-11 place-items-center rounded-xl text-white hover:bg-black/25 disabled:opacity-50"
+            disabled={disabled}
             onClick={onReset}
             type="button"
           >
-            <RotateCcw size={16} />
+            <span className="grid size-6 place-items-center rounded-full bg-black/60"><X aria-hidden="true" size={14} /></span>
           </button>
-        ) : null}
-      </div>
-
-      <div className="flex min-h-52 items-center justify-center overflow-hidden rounded-2xl bg-[#1B242C]">
-        {upload.previewUrl ? (
-          // User-selected local media preview.
-          // eslint-disable-next-line @next/next/no-img-element
-          <img
-            alt={`${label} 아웃솔 이미지`}
-            className="h-52 w-full object-contain"
-            src={upload.previewUrl}
-          />
-        ) : (
-          <div className="flex flex-col items-center gap-3 text-center text-[#94A3B8]">
-            <ImagePlus size={32} strokeWidth={1.6} />
-            <p className="text-sm">{label} 밑창 사진을 추가해주세요</p>
-          </div>
         )}
       </div>
-
-      {upload.fileName ? (
-        <p className="mt-3 truncate text-xs text-[#94A3B8]">
-          {upload.fileName}
-        </p>
-      ) : null}
-
-      {needsRetake && (
-        <div className="mt-3 rounded-[14px] border border-amber-300/25 bg-amber-300/5 px-3 py-2 text-sm text-amber-200">
-          <p className="font-semibold">재촬영 필요</p>
-          <p className="mt-1 leading-5">{OUTSOLE_RETAKE_GUIDANCE}</p>
-        </div>
+      {upload.processing && <p className="text-xs text-slate-300" role="status">{label} 사진 처리 중…</p>}
+      {upload.error ? (
+        <p className="text-xs leading-5 text-amber-200" role="alert">{upload.error}</p>
+      ) : needsRetake && (
+        <p className="text-xs leading-5 text-amber-200" role="alert">{label} 밑창 전체가 보이게 다시 찍어주세요.</p>
       )}
-
-      <label className="mt-4 flex min-h-11 cursor-pointer items-center justify-center gap-2 rounded-[14px] border border-[#1E7F4F]/50 bg-[#1E7F4F]/10 px-3 text-sm font-semibold text-[#9DE7BF] transition hover:bg-[#1E7F4F]/16 active:scale-[0.98]">
-        <ImagePlus size={17} />
-        {label} 업로드
-        <input
-          accept="image/*"
-          className="hidden"
-          onChange={onChange}
-          type="file"
-        />
-      </label>
+      {upload.name && <span className="sr-only">{upload.name}</span>}
     </section>
   );
 }
