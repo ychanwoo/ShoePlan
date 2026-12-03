@@ -3,16 +3,21 @@ from hashlib import file_digest
 from io import BytesIO
 import os
 from pathlib import Path
+from threading import Lock
+import zlib
 from typing import Optional
 
 import numpy as np
 import onnxruntime as ort
 from fastapi import FastAPI, File, HTTPException, Request, UploadFile
 from PIL import Image, ImageOps
+from starlette.concurrency import run_in_threadpool
 
 
 INPUT_SIZE = 768
 MAX_DETECTIONS = 300
+RGB_BYTES = INPUT_SIZE * INPUT_SIZE * 3
+BATCH_SIZE = 4
 NMS_IOU_THRESHOLD = 0.5
 CANDIDATE_CONFIDENCE = 0.15
 RESULT_CONFIDENCE = 0.3
@@ -25,6 +30,7 @@ if not MODEL_PATH.exists():
 
 app = FastAPI(title="ShoePlan Outsole Model API")
 session: Optional[ort.InferenceSession] = None
+inference_lock = Lock()
 
 
 def get_session() -> ort.InferenceSession:
@@ -34,7 +40,12 @@ def get_session() -> ort.InferenceSession:
         if not MODEL_PATH.exists():
             raise RuntimeError(f"Outsole ONNX model not found: {MODEL_PATH}")
 
-        session = ort.InferenceSession(str(MODEL_PATH), providers=["CPUExecutionProvider"])
+        options = ort.SessionOptions()
+        options.intra_op_num_threads = 1
+        options.add_session_config_entry("session.intra_op.allow_spinning", "0")
+        session = ort.InferenceSession(
+            str(MODEL_PATH), sess_options=options, providers=["CPUExecutionProvider"]
+        )
 
     return session
 
@@ -137,30 +148,73 @@ def health() -> dict:
         "modelExists": exists,
         "modelSha256": model_sha256() if exists else None,
         "inputContract": "rgb-v1",
+        "batchInputContract": "rgb-batch-v1",
     }
+
+
+async def read_bounded(request: Request, limit: int) -> bytearray:
+    data = bytearray()
+    async for chunk in request.stream():
+        if len(data) + len(chunk) > limit:
+            raise HTTPException(status_code=422, detail="Model input is too large.")
+        data.extend(chunk)
+    return data
+
+
+def predict_rgb_views(pixels: bytes | bytearray) -> list[list[float]]:
+    results = []
+    # The model takes one view per run. Keep the four views together on the shared CPU.
+    with inference_lock:
+        model = get_session()
+        source = memoryview(pixels)
+        for offset in range(0, len(pixels), RGB_BYTES):
+            image = source[offset:offset + RGB_BYTES]
+            rgb = np.frombuffer(image, dtype=np.uint8).reshape(INPUT_SIZE, INPUT_SIZE, 3)
+            tensor = np.ascontiguousarray(rgb.transpose(2, 0, 1)[None], dtype=np.float32)
+            tensor /= 255.0
+            output = model.run(["output0"], {"images": tensor})[0]
+            if output.shape != (1, MAX_DETECTIONS, 6) or not np.isfinite(output).all():
+                raise HTTPException(status_code=502, detail="Unexpected outsole model output.")
+            results.append(output.reshape(-1).tolist())
+    return results
 
 
 @app.post("/predict/rgb-v1")
 async def predict_rgb(request: Request) -> list[float]:
     if request.headers.get("content-type") != "application/octet-stream":
         raise HTTPException(status_code=415, detail="RGB byte input is required.")
-
-    expected_size = INPUT_SIZE * INPUT_SIZE * 3
-    pixels = bytearray()
-    async for chunk in request.stream():
-        if len(pixels) + len(chunk) > expected_size:
-            raise HTTPException(status_code=422, detail="Unexpected RGB input size.")
-        pixels.extend(chunk)
-    if len(pixels) != expected_size:
+    pixels = await read_bounded(request, RGB_BYTES)
+    if len(pixels) != RGB_BYTES:
         raise HTTPException(status_code=422, detail="Unexpected RGB input size.")
+    return (await run_in_threadpool(predict_rgb_views, pixels))[0]
 
-    rgb = np.frombuffer(pixels, dtype=np.uint8).reshape(INPUT_SIZE, INPUT_SIZE, 3)
-    tensor = np.ascontiguousarray(rgb.transpose(2, 0, 1)[None], dtype=np.float32)
-    tensor /= 255.0
-    output = get_session().run(["output0"], {"images": tensor})[0]
-    if output.shape != (1, MAX_DETECTIONS, 6) or not np.isfinite(output).all():
-        raise HTTPException(status_code=502, detail="Unexpected outsole model output.")
-    return output.reshape(-1).tolist()
+
+@app.post("/predict/rgb-batch-v1")
+async def predict_rgb_batch(request: Request) -> list[list[float]]:
+    if request.headers.get("content-type") != "application/gzip":
+        raise HTTPException(status_code=415, detail="A gzip-compressed RGB batch is required.")
+
+    size = BATCH_SIZE * RGB_BYTES
+    packed = await read_bounded(request, size + 65536)
+    inflater = zlib.decompressobj(16 + zlib.MAX_WBITS)
+    try:
+        pixels = inflater.decompress(packed, size + 1)
+    except zlib.error as error:
+        raise HTTPException(status_code=422, detail="Invalid compressed RGB batch.") from error
+    if len(pixels) != size or not inflater.eof or inflater.unused_data:
+        raise HTTPException(status_code=422, detail="Unexpected RGB batch size.")
+    return await run_in_threadpool(predict_rgb_views, pixels)
+
+
+def predict_legacy(image_bytes: bytes) -> dict:
+    tensor = preprocess_image(image_bytes)
+    with inference_lock:
+        model = get_session()
+        input_name = model.get_inputs()[0].name
+        output_name = model.get_outputs()[0].name
+        output = model.run([output_name], {input_name: tensor})[0]
+    detections = parse_detections(output)
+    return to_result(detections[0] if detections else None)
 
 
 @app.post("/predict")
@@ -169,14 +223,6 @@ async def predict(image: UploadFile = File(...)) -> dict:
         raise HTTPException(status_code=400, detail="Image file is required.")
 
     try:
-        image_bytes = await image.read()
-        input_tensor = preprocess_image(image_bytes)
-        model = get_session()
-        input_name = model.get_inputs()[0].name
-        output_name = model.get_outputs()[0].name
-        output = model.run([output_name], {input_name: input_tensor})[0]
-        detections = parse_detections(output)
-        best_detection = detections[0] if detections else None
-        return to_result(best_detection)
+        return await run_in_threadpool(predict_legacy, await image.read())
     except Exception as error:
         raise HTTPException(status_code=500, detail=str(error)) from error
