@@ -63,6 +63,6 @@ The four accepted end crops were the same before and after the change. An initia
 
 ## Beta rollout
 
-1. Deploy the model service on Render first. Check `GET /health` for `inputContract: "rgb-v1"` and record `modelSha256`. The repository weights used for this evaluation have SHA-256 `9163101cf57b14681cee86d3a8bfac4a6a912b3b6861ff3f21c6128de88f7926`.
-2. Confirm the new endpoint responds in Render. The legacy multipart `/predict` endpoint remains available to the current Vercel release during the transition.
+1. Deploy the model service on Render first. Check `GET /health` for `batchInputContract: "rgb-batch-v1"` and record `modelSha256`. The repository weights used for this evaluation have SHA-256 `9163101cf57b14681cee86d3a8bfac4a6a912b3b6861ff3f21c6128de88f7926`.
+2. Confirm `POST /predict/rgb-batch-v1` returns four model outputs for a two-photo submission. Measure the first request after model startup and a subsequent warm request. `/predict/rgb-v1` and multipart `/predict` remain available during the transition.
 3. Deploy the Vercel release after the Render checks pass. If merging to the production branch triggers deployment, finish the Render checks before merging or hold the Vercel production release. Verify a retake, a successful no-wear submission, and access to a previously stored result using a designated account. Confirm the beta label on the upload and result screens. A Vercel rollback can still use the legacy endpoint.

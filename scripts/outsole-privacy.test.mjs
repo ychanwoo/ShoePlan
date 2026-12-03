@@ -3,6 +3,8 @@ import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import vm from "node:vm";
 import crypto from "node:crypto";
+import { promisify } from "node:util";
+import { gzip, gunzipSync } from "node:zlib";
 import { NextResponse } from "next/server.js";
 import ts from "typescript";
 
@@ -16,12 +18,14 @@ function load(path, dependencies = {}) {
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
   });
   vm.runInNewContext(outputText, {
-    exports, URL, Request, Response, File, Blob, FormData, Buffer, AbortSignal,
+    exports, URL, Request, Response, File, Blob, FormData, Buffer, AbortSignal, DOMException, Error,
     console: { error() {} },
     process: { env: { NEXT_PUBLIC_SUPABASE_URL: host, OUTSOLE_MODEL_API_URL: "https://model.invalid" } },
-    fetch: dependencies.fetch ?? (async () => Response.json(new Array(1800).fill(0))),
+    fetch: dependencies.fetch ?? (async () => Response.json(Array.from({length: 4}, () => new Array(1800).fill(0)))),
     require(name) {
       if (name === "node:crypto") return crypto;
+      if (name === "node:util") return { promisify };
+      if (name === "node:zlib") return { gzip };
       if (name === "next/server") return { NextResponse };
       if (name in dependencies) return dependencies[name];
       throw new Error(`Unexpected dependency: ${name}`);
@@ -74,7 +78,9 @@ function fixture(rows = {}) {
   let session = null;
   const deps = {
     "@/lib/outsoleStorage": storage,
+    "@/lib/outsoleAnalysis": load("lib/outsoleAnalysis"),
     "@/lib/outsoleInput": {
+      prepareSmallerOutsoleView: async (view) => ({ ...view, pixels: Buffer.from(view.pixels + "-small") }),
       prepareOutsoleImage: async (buffer) => buffer.toString() === "bad" ? null : {
         pixels: buffer, bounds: { left: 0, top: 0, width: 768, height: 768 },
         contentType: buffer.toString() === "png" ? "image/png" : "image/jpeg",
@@ -82,7 +88,7 @@ function fixture(rows = {}) {
     },
     "@/lib/outsoleDecision": {
       OUTSOLE_OUTPUT_SIZE: 1800,
-      analyzePreparedOutsole: async (image, detect) => (await detect(image))[0] === 1
+      classifyOutsoleViews: (_image, _smaller, full) => full[0] === 1
         ? { className: "unknown", confidence: null }
         : { className: "neutral", confidence: 0.9 },
     },
@@ -205,23 +211,21 @@ test("a rejected upload identifies the retake side without sending photos to the
 test("weak detections request a retake from the correct side through the new model contract", async () => {
   const f = fixture();
   f.signIn("runner-1");
-  const submitted = [];
+  let requestCount = 0;
   const { POST } = load("app/api/outsole/analyze/route", {
     ...f.deps,
     fetch: async (url, options) => {
-      assert.equal(url, "https://model.invalid/predict/rgb-v1");
-      assert.equal(options.headers["Content-Type"], "application/octet-stream");
-      const bytes = Buffer.from(options.body).toString();
-      submitted.push(bytes);
-      const result = new Array(1800).fill(0);
-      result[0] = bytes === "uncertain" ? 1 : 0;
-      return Response.json(result);
+      requestCount++;
+      assert.equal(url, "https://model.invalid/predict/rgb-batch-v1");
+      assert.equal(options.headers["Content-Type"], "application/gzip");
+      assert.equal(gunzipSync(options.body).toString(), "clearclear-smalluncertainuncertain-small");
+      return Response.json([0, 0, 1, 1].map((value) => [value, ...new Array(1799).fill(0)]));
     },
   });
   const response = await POST(pairRequest("clear", "uncertain"));
   assert.equal(response.status, 422);
   assert.deepEqual(await response.json(), { retakeSides: ["right"] });
-  assert.deepEqual(submitted.sort(), ["clear", "uncertain"]);
+  assert.equal(requestCount, 1);
   assert.equal(f.uploads.length, 0);
   assert.equal(f.stored.length, 0);
 });
@@ -231,6 +235,35 @@ test("model outages remain retryable service errors rather than labeling the use
   f.signIn("runner-1");
   const { POST } = load("app/api/outsole/analyze/route", {
     ...f.deps, fetch: async () => new Response(null, { status: 503 }),
+  });
+  const response = await POST(pairRequest("photo", "photo"));
+  assert.equal(response.status, 500);
+  assert.equal((await response.json()).retakeSides, undefined);
+  assert.equal(f.uploads.length, 0);
+  assert.equal(f.stored.length, 0);
+});
+
+test("model timeout offers a retry without uploading or overwriting the saved result", async () => {
+  const f = fixture({ "runner-1": prior });
+  f.signIn("runner-1");
+  for (const fetch of [
+    async () => { throw new DOMException("Model deadline elapsed", "TimeoutError"); },
+    async () => new Response(null, { status: 504 }),
+  ]) {
+    const { POST } = load("app/api/outsole/analyze/route", { ...f.deps, fetch });
+    const response = await POST(pairRequest("photo", "photo"));
+    assert.equal(response.status, 504);
+    assert.match((await response.json()).error, /같은 사진으로 다시 시도/);
+    assert.equal(f.uploads.length, 0);
+    assert.equal(f.stored.length, 0);
+  }
+});
+
+test("a malformed batch response never saves or asks the user to retake photos", async () => {
+  const f = fixture();
+  f.signIn("runner-1");
+  const { POST } = load("app/api/outsole/analyze/route", {
+    ...f.deps, fetch: async () => Response.json([new Array(1800).fill(0)]),
   });
   const response = await POST(pairRequest("photo", "photo"));
   assert.equal(response.status, 500);

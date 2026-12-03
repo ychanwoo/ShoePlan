@@ -20,6 +20,9 @@ export interface OutsoleAnalysisResult {
 
 export type OutsoleSide = "left" | "right";
 
+export const OUTSOLE_TIMEOUT_MESSAGE =
+  "분석 시간이 길어졌어요. 잠시 후 같은 사진으로 다시 시도해주세요.";
+
 export const OUTSOLE_RETAKE_GUIDANCE =
   "밑창 전체가 보이도록 밝은 곳에서, 밑창을 정면으로 다시 찍어주세요.";
 
