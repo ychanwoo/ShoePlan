@@ -2,7 +2,7 @@
 
 import HeaderBar from "@/components/common/HeaderBar";
 import TabBar from "@/components/common/TabBar";
-import { OUTSOLE_RETAKE_GUIDANCE, type OutsoleSide } from "@/lib/outsoleAnalysis";
+import { OUTSOLE_RETAKE_GUIDANCE, OUTSOLE_TIMEOUT_MESSAGE, type OutsoleSide } from "@/lib/outsoleAnalysis";
 import Link from "next/link";
 import {
   CheckCircle2,
@@ -48,6 +48,7 @@ function revokePreview(upload: UploadState) {
 }
 
 async function readJsonResponse(response: Response): Promise<AnalyzeResponse> {
+  if (response.status === 504) return { error: OUTSOLE_TIMEOUT_MESSAGE };
   const text = await response.text();
 
   try {

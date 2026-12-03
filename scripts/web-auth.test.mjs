@@ -189,7 +189,10 @@ test("profile sync derives the row owner from the verified session", async () =>
 test("protected writes require a verified session before reading input or reaching data storage", async () => {
   const dependency = {
     "@/lib/webAuth": { getWebSession: async () => null },
+    "node:util": { promisify: () => {} },
+    "node:zlib": {},
     "@/lib/outsoleStorage": {},
+    "@/lib/outsoleAnalysis": {},
     "@/lib/outsoleDecision": {},
     "@/lib/outsoleInput": {},
     "@supabase/supabase-js": { createClient: () => ({

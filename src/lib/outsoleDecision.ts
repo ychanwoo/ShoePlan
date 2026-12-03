@@ -96,10 +96,18 @@ export async function analyzePreparedOutsole(
   detect: (view: PreparedOutsoleImage) => Promise<ArrayLike<number>>,
 ): Promise<FootAnalysisResult> {
   const smaller = await prepareSmallerOutsoleView(image);
-  const [full, scaled] = await Promise.all([
-    detect(image).then((output) => scoreOutsoleView(output, image.bounds)),
-    detect(smaller).then((output) => scoreOutsoleView(output, smaller.bounds)),
-  ]);
+  const [full, scaled] = await Promise.all([detect(image), detect(smaller)]);
+  return classifyOutsoleViews(image, smaller, full, scaled);
+}
+
+export function classifyOutsoleViews(
+  image: PreparedOutsoleImage,
+  smaller: PreparedOutsoleImage,
+  fullOutput: ArrayLike<number>,
+  scaledOutput: ArrayLike<number>,
+): FootAnalysisResult {
+  const full = scoreOutsoleView(fullOutput, image.bounds);
+  const scaled = scoreOutsoleView(scaledOutput, smaller.bounds);
   const candidates = [full, scaled].filter((view): view is WearDetection => view !== null && view.hasMargin)
     .sort((a, b) => b.score - a.score);
 

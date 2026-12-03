@@ -1,36 +1,54 @@
+import { promisify } from "node:util";
+import { gzip } from "node:zlib";
 import { getWebSession, privateResponseHeaders } from "@/lib/webAuth";
 import { NextResponse } from "next/server";
 import { newOutsolePaths, OUTSOLE_BUCKET, outsoleSupabase } from "@/lib/outsoleStorage";
-import type { OutsoleSide } from "@/lib/outsoleAnalysis";
-import { analyzePreparedOutsole, OUTSOLE_OUTPUT_SIZE } from "@/lib/outsoleDecision";
-import { prepareOutsoleImage, type PreparedOutsoleImage } from "@/lib/outsoleInput";
+import { OUTSOLE_TIMEOUT_MESSAGE, type OutsoleSide } from "@/lib/outsoleAnalysis";
+import { analyzePreparedOutsole, classifyOutsoleViews, OUTSOLE_OUTPUT_SIZE } from "@/lib/outsoleDecision";
+import { prepareOutsoleImage, prepareSmallerOutsoleView, type PreparedOutsoleImage } from "@/lib/outsoleInput";
 
 export const runtime = "nodejs";
-export const maxDuration = 60;
+export const maxDuration = 150;
 
 const MAX_IMAGE_BYTES = 10 * 1024 * 1024;
 const MODEL_API_URL = process.env.OUTSOLE_MODEL_API_URL;
 const SIDES = ["left", "right"] as const satisfies readonly OutsoleSide[];
 
-async function detectWithModel(image: PreparedOutsoleImage): Promise<ArrayLike<number>> {
+const MODEL_TIMEOUT_MS = 135_000;
+const gzipViews = promisify(gzip);
+
+async function analyzePair(left: PreparedOutsoleImage, right: PreparedOutsoleImage) {
   if (!MODEL_API_URL) {
     const { detectOutsole } = await import("@/lib/outsoleModel");
-    return detectOutsole(image.pixels);
+    const detect = (view: PreparedOutsoleImage) => detectOutsole(view.pixels);
+    return Promise.all([analyzePreparedOutsole(left, detect), analyzePreparedOutsole(right, detect)]);
   }
 
-  const response = await fetch(`${MODEL_API_URL.replace(/\/$/, "")}/predict/rgb-v1`, {
-    body: new Uint8Array(image.pixels),
-    headers: { "Content-Type": "application/octet-stream" },
+  const [leftSmaller, rightSmaller] = await Promise.all([
+    prepareSmallerOutsoleView(left),
+    prepareSmallerOutsoleView(right),
+  ]);
+  const views = [left, leftSmaller, right, rightSmaller];
+  const body = await gzipViews(Buffer.concat(views.map((view) => view.pixels)), { level: 1 });
+  // One response covers both photos. Leave time after the model deadline to send a reply or save the result.
+  const response = await fetch(`${MODEL_API_URL.replace(/\/$/, "")}/predict/rgb-batch-v1`, {
+    body: new Uint8Array(body),
+    headers: { "Content-Type": "application/gzip" },
     method: "POST",
-    signal: AbortSignal.timeout(50000),
+    signal: AbortSignal.timeout(MODEL_TIMEOUT_MS),
   });
+  if (response.status === 504) throw new DOMException("Outsole model request timed out", "TimeoutError");
   if (!response.ok) throw new Error(`Outsole model server returned HTTP ${response.status}`);
 
   const output: unknown = await response.json();
-  if (!Array.isArray(output) || output.length !== OUTSOLE_OUTPUT_SIZE) {
-    throw new Error("Outsole model server returned an invalid output shape");
+  if (!Array.isArray(output) || output.length !== views.length ||
+      output.some((view) => !Array.isArray(view) || view.length !== OUTSOLE_OUTPUT_SIZE)) {
+    throw new Error("Outsole model server returned an invalid batch output shape");
   }
-  return output;
+  return [
+    classifyOutsoleViews(left, leftSmaller, output[0], output[1]),
+    classifyOutsoleViews(right, rightSmaller, output[2], output[3]),
+  ];
 }
 
 function requestRetake(sides: readonly OutsoleSide[]) {
@@ -76,10 +94,7 @@ export async function POST(req: Request) {
       return requestRetake(SIDES.filter((side) => side === "left" ? !leftPrepared : !rightPrepared));
     }
 
-    const [left, right] = await Promise.all([
-      analyzePreparedOutsole(leftPrepared, detectWithModel),
-      analyzePreparedOutsole(rightPrepared, detectWithModel),
-    ]);
+    const [left, right] = await analyzePair(leftPrepared, rightPrepared);
     if (left.className === "unknown" || right.className === "unknown") {
       return requestRetake(SIDES.filter((side) => (side === "left" ? left : right).className === "unknown"));
     }
@@ -135,6 +150,12 @@ export async function POST(req: Request) {
 
     return NextResponse.json({ success: true }, { headers: privateResponseHeaders });
   } catch (error) {
+    if (error instanceof Error && error.name === "TimeoutError") {
+      return NextResponse.json(
+        { error: OUTSOLE_TIMEOUT_MESSAGE },
+        { status: 504, headers: privateResponseHeaders },
+      );
+    }
     console.error("Outsole analyze error:", error);
     return NextResponse.json(
       { error: "분석을 완료하지 못했습니다. 잠시 후 다시 시도해주세요." },
