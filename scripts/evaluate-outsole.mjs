@@ -185,14 +185,26 @@ if (values["include-edge-crops"]) dataset.push(...await truncatedPhotos(dataset,
 process.chdir(repo);
 const old = loadModule("outsoleModel", new Map(), values.baseline).analyzeOutsoleImage;
 const cache = new Map();
-const { prepareOutsoleImage } = loadModule("outsoleInput", cache);
+const { prepareOutsoleImage, prepareSmallerOutsoleView } = loadModule("outsoleInput", cache);
 const { detectOutsole } = loadModule("outsoleModel", cache);
-const { analyzePreparedOutsole } = loadModule("outsoleDecision", cache);
+const { analyzePreparedOutsole, classifyOutsoleViews } = loadModule("outsoleDecision", cache);
 const rows = [];
 const modelServer = values["model-server"] && new URL(values["model-server"]);
 if (modelServer && !["127.0.0.1", "localhost", "[::1]"].includes(modelServer.hostname)) {
   throw Error("Evaluation images may only be sent to a local model server");
 }
+const modelToken = process.env.OUTSOLE_INFERENCE_TOKEN;
+if (modelServer && !modelToken) throw Error("Set OUTSOLE_INFERENCE_TOKEN for local model evaluation");
+const modelHeaders = { Authorization: `Bearer ${modelToken}` };
+async function evaluateRemoteView(view) {
+  const response = await fetch(new URL("/predict/rgb-v1", modelServer), {
+    body: view.pixels, method: "POST", headers: { ...modelHeaders, "Content-Type": "application/octet-stream" },
+    redirect: "error", signal: AbortSignal.timeout(30_000),
+  });
+  if (!response.ok) throw Error(`Model server returned HTTP ${response.status}`);
+  return response.json();
+}
+
 let beforeRemoteDisagreements = 0;
 let remoteDisagreements = 0;
 let remoteInferenceCount = 0;
@@ -210,7 +222,7 @@ for (const { name, expected, image } of dataset) {
     const form = new FormData();
     form.set("image", new Blob([image], { type: "image/jpeg" }), "outsole.jpg");
     const legacy = await fetch(new URL("/predict", modelServer), {
-      body: form, method: "POST", redirect: "error", signal: AbortSignal.timeout(30_000),
+      body: form, method: "POST", headers: modelHeaders, redirect: "error", signal: AbortSignal.timeout(30_000),
     });
     row.beforeFastApi = legacy.ok ? await legacy.json() : { className: "error", confidence: null };
     if (row.beforeFastApi.className !== before.className) beforeRemoteDisagreements++;
@@ -218,14 +230,11 @@ for (const { name, expected, image } of dataset) {
     // The app executes the photo checks once before dispatching to either runtime.
     row.fastApi = after;
     if (prepared) {
-      row.fastApi = await analyzePreparedOutsole(prepared, async (view) => {
-        const response = await fetch(new URL("/predict/rgb-v1", modelServer), {
-          body: view.pixels, method: "POST", headers: { "Content-Type": "application/octet-stream" },
-          redirect: "error", signal: AbortSignal.timeout(30_000),
-        });
-        if (!response.ok) throw Error(`Model server returned HTTP ${response.status}`);
-        return response.json();
-      });
+      // The legacy single-view API shares the same one-request limit as the batch API.
+      const smaller = await prepareSmallerOutsoleView(prepared);
+      const fullOutput = await evaluateRemoteView(prepared);
+      const smallerOutput = await evaluateRemoteView(smaller);
+      row.fastApi = classifyOutsoleViews(prepared, smaller, fullOutput, smallerOutput);
       remoteInferenceCount++;
     }
     if (row.fastApi.className !== after.className) remoteDisagreements++;

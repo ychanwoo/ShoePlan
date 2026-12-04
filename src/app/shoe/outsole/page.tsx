@@ -1,6 +1,6 @@
 "use client";
 
-import { OUTSOLE_TIMEOUT_MESSAGE, type OutsoleSide } from "@/lib/outsoleAnalysis";
+import { OUTSOLE_BUSY_MESSAGE, OUTSOLE_TIMEOUT_MESSAGE, type OutsoleSide } from "@/lib/outsoleAnalysis";
 import { ArrowLeftRight, Camera, Info, LoaderCircle, X } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -109,6 +109,7 @@ export default function OutsolePage() {
   const bothSelected = Boolean(uploads.left.file && uploads.right.file);
   const canSwap = bothSelected && !processing && !submitting;
   const canAnalyze = canSwap && !retakeSides.length && !SIDES.some((side) => uploads[side].error);
+  const canRetry = error === OUTSOLE_TIMEOUT_MESSAGE || error === OUTSOLE_BUSY_MESSAGE;
 
   function swapUploads() {
     if (!canSwap) return;
@@ -184,7 +185,7 @@ export default function OutsolePage() {
         {error && <p className="text-center text-sm leading-5 text-amber-200" role="alert">{error}</p>}
         <button className={outsolePrimaryClass} disabled={!canAnalyze} onClick={analyze} type="button">
           {submitting && <LoaderCircle aria-hidden="true" className="animate-spin" size={17} />}
-          {submitting ? "분석 중…" : error === OUTSOLE_TIMEOUT_MESSAGE ? "다시 시도하기" : "분석하기"}
+          {submitting ? "분석 중…" : canRetry ? "다시 시도하기" : "분석하기"}
         </button>
         {submitting && <p className="text-sm text-slate-300" role="status">밑창 사진 두 장을 분석하고 있어요.</p>}
         <Link className={outsoleTextActionClass} href="/shoe/outsole/result">최근 결과 보기</Link>

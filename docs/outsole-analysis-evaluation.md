@@ -10,7 +10,8 @@ Start the Python service with the repository model and its pinned dependencies.
 
 ```sh
 python -m pip install -r model-server/requirements.txt
-python -m uvicorn --app-dir model-server app:app --host 127.0.0.1 --port 8120
+export OUTSOLE_INFERENCE_TOKEN="$(openssl rand -hex 32)"
+python -m uvicorn --app-dir model-server app:app --host 127.0.0.1 --port 8120 --no-access-log &
 ```
 
 From the repository root, run the invalid-input smoke cases and the labeled ShoePlan evaluation. The evaluator compares the baseline at `766184e`, the previous single-scale decision, and the current code. The `singleScale` rows record the top class and the first reason for a retake. With `--model-server`, it also compares the legacy and current FastAPI paths. It sends evaluation photos only to a loopback server.
@@ -61,8 +62,11 @@ The close-up rule applies when the regular decision would request a retake, both
 
 The four accepted end crops were the same before and after the change. An initial version of the close-up rule admitted one additional end crop. Requiring the toe and heel to fit at both scales prevented that regression. The results reuse the five pairs already reviewed during diagnosis. They show the effect of the decision change on those photos and do not estimate production accuracy.
 
-## Beta rollout
+## Deploy inference authentication
 
-1. Deploy the model service on Render first. Check `GET /health` for `batchInputContract: "rgb-batch-v1"` and record `modelSha256`. The repository weights used for this evaluation have SHA-256 `9163101cf57b14681cee86d3a8bfac4a6a912b3b6861ff3f21c6128de88f7926`.
-2. Confirm `POST /predict/rgb-batch-v1` returns four model outputs for a two-photo submission. Measure the first request after model startup and a subsequent warm request. `/predict/rgb-v1` and multipart `/predict` remain available during the transition.
-3. Deploy the Vercel release after the Render checks pass. If merging to the production branch triggers deployment, finish the Render checks before merging or hold the Vercel production release. Verify a retake, a successful no-wear submission, and access to a previously stored result using a designated account. Confirm the beta label on the upload and result screens. A Vercel rollback can still use the legacy endpoint.
+1. Pause automatic deployment for the Render model service **before merging**. Generate a random secret with at least 32 bytes of entropy and set the same `OUTSOLE_INFERENCE_TOKEN` on Render and in Vercel's Production environment. Keep it server-only and use the HTTPS model URL in `OUTSOLE_MODEL_API_URL`. If saving Render variables offers a choice, select **Save only**. See [Render deploy controls](https://render.com/docs/deploys) and [Vercel environment variables](https://vercel.com/docs/environment-variables/managing-environment-variables).
+2. Merge and deploy **Vercel first** with the new variable in scope. The existing Render version accepts the new client's bearer header. Check that the Vercel deployment is live and a two-photo analysis completes before proceeding.
+3. Manually deploy the same revision on **Render second**. The public `GET /health` should still return the model hash and `batchInputContract: "rgb-batch-v1"`. Confirm all three inference routes reject missing or invalid credentials with `401`. A valid two-photo request should save two results, and an unsuitable photo should still request a retake for that side. Verify that a busy response is retryable and the previous result remains available. Re-enable Render auto-deploy after verification.
+4. If a rollback to the pre-authentication Vercel release is required, roll back Render to the prior compatible release first. The prior Render release restores unauthenticated inference temporarily. A rollback to a Vercel release that sends the matching token can keep authenticated Render in place.
+
+The three inference endpoints share one active request per Render instance. Excess requests receive `503` with `Retry-After: 5`. A missing Render secret fails closed and the public health check remains available. For production diagnostics, filter Render logs by `outsole_inference` and Vercel function logs by `outsole_model_request`. Both events include a duration, outcome and status (the upstream status is null if the client receives no HTTP response). Count `outcome=timeout` on Vercel to measure client-side deadlines, which may expire while Render is still processing. Events omit request bodies, headers, signed storage URLs and user identifiers.

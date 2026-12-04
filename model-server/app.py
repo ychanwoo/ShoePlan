@@ -1,17 +1,26 @@
+from asyncio import CancelledError
 from functools import lru_cache
 from hashlib import file_digest
+from hmac import compare_digest
 from io import BytesIO
+import json
+import logging
 import os
 from pathlib import Path
-from threading import Lock
+from time import perf_counter
 import zlib
 from typing import Optional
 
+from anyio import CapacityLimiter, WouldBlock
 import numpy as np
 import onnxruntime as ort
-from fastapi import FastAPI, File, HTTPException, Request, UploadFile
+from fastapi import APIRouter, FastAPI, File, HTTPException, Request, UploadFile
+from fastapi.exceptions import RequestValidationError
+from fastapi.routing import APIRoute
 from PIL import Image, ImageOps
 from starlette.concurrency import run_in_threadpool
+from starlette.exceptions import HTTPException as StarletteHTTPException
+from starlette.requests import ClientDisconnect
 
 
 INPUT_SIZE = 768
@@ -30,7 +39,73 @@ if not MODEL_PATH.exists():
 
 app = FastAPI(title="ShoePlan Outsole Model API")
 session: Optional[ort.InferenceSession] = None
-inference_lock = Lock()
+inference_token = os.environ.get("OUTSOLE_INFERENCE_TOKEN")
+inference_capacity = CapacityLimiter(1)
+inference_log = logging.getLogger("uvicorn.error")
+
+
+class InferenceRoute(APIRoute):
+    def get_route_handler(self):
+        handler = super().get_route_handler()
+
+        async def protected(request: Request):
+            started = perf_counter()
+            status = 500
+            outcome = "error"
+            acquired = False
+            try:
+                if not inference_token:
+                    status, outcome = 503, "misconfigured"
+                    raise HTTPException(status, "Inference is unavailable.")
+
+                credentials = request.headers.getlist("authorization")
+                if len(credentials) != 1 or not compare_digest(
+                    credentials[0].encode(), f"Bearer {inference_token}".encode()
+                ):
+                    status, outcome = 401, "unauthorized"
+                    raise HTTPException(status, "Invalid inference credentials.", headers={"WWW-Authenticate": "Bearer"})
+
+                try:
+                    inference_capacity.acquire_nowait()
+                    acquired = True
+                except WouldBlock:
+                    status, outcome = 503, "busy"
+                    raise HTTPException(status, "Inference is busy.", headers={"Retry-After": "5"}) from None
+
+                response = await handler(request)
+                status, outcome = response.status_code, "success"
+                return response
+            except StarletteHTTPException as error:
+                if acquired:
+                    status = error.status_code
+                    outcome = "invalid_input" if 400 <= status < 500 else "error"
+                raise
+            except RequestValidationError:
+                status, outcome = 422, "invalid_input"
+                raise
+            except ClientDisconnect:
+                status, outcome = 499, "disconnected"
+                raise HTTPException(status, "Client disconnected.") from None
+            except CancelledError:
+                status, outcome = 499, "disconnected"
+                raise
+            except Exception:
+                raise HTTPException(500, "Inference failed.") from None
+            finally:
+                if acquired:
+                    inference_capacity.release()
+                inference_log.info("%s", json.dumps({
+                    "event": "outsole_inference",
+                    "endpoint": self.path,
+                    "status": status,
+                    "outcome": outcome,
+                    "duration_ms": round((perf_counter() - started) * 1000),
+                }))
+
+        return protected
+
+
+inference = APIRouter(route_class=InferenceRoute)
 
 
 def get_session() -> ort.InferenceSession:
@@ -163,23 +238,22 @@ async def read_bounded(request: Request, limit: int) -> bytearray:
 
 def predict_rgb_views(pixels: bytes | bytearray) -> list[list[float]]:
     results = []
-    # The model takes one view per run. Keep the four views together on the shared CPU.
-    with inference_lock:
-        model = get_session()
-        source = memoryview(pixels)
-        for offset in range(0, len(pixels), RGB_BYTES):
-            image = source[offset:offset + RGB_BYTES]
-            rgb = np.frombuffer(image, dtype=np.uint8).reshape(INPUT_SIZE, INPUT_SIZE, 3)
-            tensor = np.ascontiguousarray(rgb.transpose(2, 0, 1)[None], dtype=np.float32)
-            tensor /= 255.0
-            output = model.run(["output0"], {"images": tensor})[0]
-            if output.shape != (1, MAX_DETECTIONS, 6) or not np.isfinite(output).all():
-                raise HTTPException(status_code=502, detail="Unexpected outsole model output.")
-            results.append(output.reshape(-1).tolist())
+    # The admission limit keeps all views of a request together on the shared CPU.
+    model = get_session()
+    source = memoryview(pixels)
+    for offset in range(0, len(pixels), RGB_BYTES):
+        image = source[offset:offset + RGB_BYTES]
+        rgb = np.frombuffer(image, dtype=np.uint8).reshape(INPUT_SIZE, INPUT_SIZE, 3)
+        tensor = np.ascontiguousarray(rgb.transpose(2, 0, 1)[None], dtype=np.float32)
+        tensor /= 255.0
+        output = model.run(["output0"], {"images": tensor})[0]
+        if output.shape != (1, MAX_DETECTIONS, 6) or not np.isfinite(output).all():
+            raise HTTPException(status_code=502, detail="Unexpected outsole model output.")
+        results.append(output.reshape(-1).tolist())
     return results
 
 
-@app.post("/predict/rgb-v1")
+@inference.post("/predict/rgb-v1")
 async def predict_rgb(request: Request) -> list[float]:
     if request.headers.get("content-type") != "application/octet-stream":
         raise HTTPException(status_code=415, detail="RGB byte input is required.")
@@ -189,7 +263,7 @@ async def predict_rgb(request: Request) -> list[float]:
     return (await run_in_threadpool(predict_rgb_views, pixels))[0]
 
 
-@app.post("/predict/rgb-batch-v1")
+@inference.post("/predict/rgb-batch-v1")
 async def predict_rgb_batch(request: Request) -> list[list[float]]:
     if request.headers.get("content-type") != "application/gzip":
         raise HTTPException(status_code=415, detail="A gzip-compressed RGB batch is required.")
@@ -208,21 +282,20 @@ async def predict_rgb_batch(request: Request) -> list[list[float]]:
 
 def predict_legacy(image_bytes: bytes) -> dict:
     tensor = preprocess_image(image_bytes)
-    with inference_lock:
-        model = get_session()
-        input_name = model.get_inputs()[0].name
-        output_name = model.get_outputs()[0].name
-        output = model.run([output_name], {input_name: tensor})[0]
+    model = get_session()
+    input_name = model.get_inputs()[0].name
+    output_name = model.get_outputs()[0].name
+    output = model.run([output_name], {input_name: tensor})[0]
     detections = parse_detections(output)
     return to_result(detections[0] if detections else None)
 
 
-@app.post("/predict")
+@inference.post("/predict")
 async def predict(image: UploadFile = File(...)) -> dict:
     if not image.content_type or not image.content_type.startswith("image/"):
         raise HTTPException(status_code=400, detail="Image file is required.")
 
-    try:
-        return await run_in_threadpool(predict_legacy, await image.read())
-    except Exception as error:
-        raise HTTPException(status_code=500, detail=str(error)) from error
+    return await run_in_threadpool(predict_legacy, await image.read())
+
+
+app.include_router(inference)

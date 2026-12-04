@@ -10,6 +10,7 @@ import ts from "typescript";
 
 const host = "https://fixture.supabase.co";
 const prefix = host + "/storage/v1/object/public/outsole-images/";
+const modelToken = "local-test-inference-token";
 
 function load(path, dependencies = {}) {
   const exports = {};
@@ -19,8 +20,11 @@ function load(path, dependencies = {}) {
   });
   vm.runInNewContext(outputText, {
     exports, URL, Request, Response, File, Blob, FormData, Buffer, AbortSignal, DOMException, Error,
-    console: { error() {} },
-    process: { env: { NEXT_PUBLIC_SUPABASE_URL: host, OUTSOLE_MODEL_API_URL: "https://model.invalid" } },
+    console: { error() {}, info: dependencies.info ?? (() => {}) },
+    process: { env: {
+      NEXT_PUBLIC_SUPABASE_URL: host, OUTSOLE_MODEL_API_URL: "https://model.invalid",
+      OUTSOLE_INFERENCE_TOKEN: modelToken, ...dependencies.env,
+    } },
     fetch: dependencies.fetch ?? (async () => Response.json(Array.from({length: 4}, () => new Array(1800).fill(0)))),
     require(name) {
       if (name === "node:crypto") return crypto;
@@ -218,6 +222,8 @@ test("weak detections request a retake from the correct side through the new mod
       requestCount++;
       assert.equal(url, "https://model.invalid/predict/rgb-batch-v1");
       assert.equal(options.headers["Content-Type"], "application/gzip");
+      assert.equal(options.headers.Authorization, `Bearer ${modelToken}`);
+      assert.equal(options.redirect, "error");
       assert.equal(gunzipSync(options.body).toString(), "clearclear-smalluncertainuncertain-small");
       return Response.json([0, 0, 1, 1].map((value) => [value, ...new Array(1799).fill(0)]));
     },
@@ -250,13 +256,58 @@ test("model timeout offers a retry without uploading or overwriting the saved re
     async () => { throw new DOMException("Model deadline elapsed", "TimeoutError"); },
     async () => new Response(null, { status: 504 }),
   ]) {
-    const { POST } = load("app/api/outsole/analyze/route", { ...f.deps, fetch });
+    const events = [];
+    const { POST } = load("app/api/outsole/analyze/route", { ...f.deps, fetch, info: (line) => events.push(JSON.parse(line)) });
     const response = await POST(pairRequest("photo", "photo"));
     assert.equal(response.status, 504);
     assert.match((await response.json()).error, /같은 사진으로 다시 시도/);
     assert.equal(f.uploads.length, 0);
     assert.equal(f.stored.length, 0);
+    assert.equal(events.length, 1);
+    assert.equal(events[0].outcome, "timeout");
   }
+});
+
+test("model capacity returns a retryable response without changing prior results", async () => {
+  const f = fixture({ "runner-1": prior });
+  f.signIn("runner-1");
+  const events = [];
+  const { POST } = load("app/api/outsole/analyze/route", {
+    ...f.deps,
+    fetch: async () => new Response(null, { status: 503, headers: { "Retry-After": "5" } }),
+    info: (line) => events.push(JSON.parse(line)),
+  });
+  const response = await POST(pairRequest("photo", "photo"));
+  assert.equal(response.status, 503);
+  assert.equal(response.headers.get("Retry-After"), "5");
+  assert.match((await response.json()).error, /같은 사진으로 다시 시도/);
+  assert.equal(f.uploads.length, 0);
+  assert.equal(f.stored.length, 0);
+  assert.equal((await f.storage.readOutsoleResult("runner-1")).left.confidence, 0.7);
+  assert.deepEqual(events.map(({ event, outcome, upstream_status }) => [event, outcome, upstream_status]),
+    [["outsole_model_request", "busy", 503]]);
+  assert.equal(typeof events[0].duration_ms, "number");
+  assert.doesNotMatch(JSON.stringify(events), /local-test-inference-token|runner-1|photo/);
+});
+
+test("missing remote credentials fail before dispatch, and a rejected credential never saves", async () => {
+  const f = fixture();
+  f.signIn("runner-1");
+  const events = [];
+  let calls = 0;
+  for (const env of [{ OUTSOLE_INFERENCE_TOKEN: "" }, {}]) {
+    const { POST } = load("app/api/outsole/analyze/route", {
+      ...f.deps, env, info: (line) => events.push(JSON.parse(line)),
+      fetch: async () => { calls++; return new Response(null, { status: 401 }); },
+    });
+    const response = await POST(pairRequest("photo", "photo"));
+    assert.equal(response.status, 500);
+    assert.equal((await response.json()).retakeSides, undefined);
+  }
+  assert.equal(calls, 1);
+  assert.equal(f.uploads.length, 0);
+  assert.equal(f.stored.length, 0);
+  assert.deepEqual(events.map((event) => event.outcome), ["misconfigured", "unauthorized"]);
 });
 
 test("a malformed batch response never saves or asks the user to retake photos", async () => {
