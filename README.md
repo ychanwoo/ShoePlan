@@ -1,13 +1,29 @@
 # ShoePlan
 
-Production website: https://shoeplan.vercel.app
-
-OAuth, provider-console settings, and deployment verification:
-[Domain migration guide](docs/domain-migration.md).
-
 러닝화의 누적 주행거리와 아웃솔 마모 패턴을 함께 관리하는 러닝화 케어 서비스입니다.
 
-ShoePlan은 사용자가 등록한 러닝화 정보를 기반으로 교체 시점과 남은 주행거리를 안내하고, 왼발/오른발 아웃솔 이미지를 AI 모델로 분석해 마모 유형과 러닝화 유형 피드백을 제공합니다.
+ShoePlan은 등록한 러닝화의 남은 주행거리와 교체 시점을 안내합니다. 왼쪽과 오른쪽 밑창 사진을 분석해 마모 유형과 러닝화 선택에 참고할 정보를 제공합니다.
+
+[ShoePlan 열기](https://shoeplan.vercel.app)
+
+## 아웃솔 분석 데모
+
+실제 모바일 화면을 캡처한 데모입니다. 로그인 없이 아래에서 흐름을 볼 수 있습니다.
+
+1. **사진 올리기.** 왼쪽과 오른쪽 밑창이 각각 전부 보이도록 한 장씩 올립니다.
+2. **결과 확인하기.** 두 장을 분석하면 양쪽의 마모 판정과 모델 신뢰도가 표시되고, 결과는 최근 결과에 저장됩니다.
+3. **한쪽만 다시 찍기.** 왼쪽 밑창만 잘린 사진을 올리면 왼쪽에만 재촬영 안내가 표시됩니다. 오른쪽 사진은 그대로 두고 왼쪽만 교체할 수 있습니다.
+
+<img src="docs/demo/outsole-flow.png" alt="왼쪽과 오른쪽 밑창 사진 업로드, 양쪽 분석 결과 확인, 왼쪽 사진만 재촬영 안내 순서로 보여주는 데모" width="390" />
+
+<details>
+<summary>단계별 화면 캡처</summary>
+
+<a href="docs/demo/outsole-upload.png"><img src="docs/demo/outsole-upload.png" alt="왼쪽과 오른쪽 밑창 사진을 한 장씩 올린 화면" width="232" /></a>
+<a href="docs/demo/outsole-result.png"><img src="docs/demo/outsole-result.png" alt="양쪽 마모 판정과 모델 신뢰도를 나란히 보여주는 결과 화면" width="232" /></a>
+<a href="docs/demo/outsole-retake.png"><img src="docs/demo/outsole-retake.png" alt="왼쪽만 다시 찍으라는 안내가 표시되고 오른쪽 사진은 유지된 화면" width="232" /></a>
+
+</details>
 
 ## 주요 기능
 
@@ -98,6 +114,7 @@ models/
 - 웹 서비스는 Vercel에 배포합니다.
 - 모델 추론 서버는 Render에 FastAPI 서버로 배포합니다.
 - 학습된 YOLO26s 모델은 ONNX로 변환해 `best.onnx` 형태로 사용합니다.
+- OAuth 및 도메인 설정과 배포 후 검증 절차는 [Domain migration guide](docs/domain-migration.md)를 참고하세요.
 
 ## 핵심 목표
 
