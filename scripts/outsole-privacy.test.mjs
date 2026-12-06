@@ -70,8 +70,8 @@ function fixture(rows = {}) {
             if (path.endsWith("-999.jpg")) return { data: null, error: new Error("missing") };
             return { data: { signedUrl: host + "/storage/v1/object/sign/" + path + "?token=signed-fixture-" + signed.length } };
           },
-          async upload(path, _bytes, options) {
-            uploads.push({ path, options });
+          async upload(path, bytes, options) {
+            uploads.push({ path, bytes, options });
             return { error: null };
           },
         };
@@ -234,6 +234,58 @@ test("weak detections request a retake from the correct side through the new mod
   assert.equal(requestCount, 1);
   assert.equal(f.uploads.length, 0);
   assert.equal(f.stored.length, 0);
+});
+
+test("swapping the upload slots moves the corresponding result, stored photo, and retake side", async () => {
+  const f = fixture();
+  f.signIn("runner-1");
+  const { POST } = load("app/api/outsole/analyze/route", {
+    ...f.deps,
+    fetch: async (_url, { body }) => {
+      const views = gunzipSync(body).toString().split("|").filter(Boolean);
+      return Response.json(views.map((view) => [
+        Number(view[0]), ...new Array(1799).fill(0),
+      ]));
+    },
+    "@/lib/outsoleDecision": {
+      ...f.deps["@/lib/outsoleDecision"],
+      classifyOutsoleViews: (_image, _smaller, full, scaled) => {
+        assert.equal(full[0], scaled[0]);
+        return [
+          { className: "inside", confidence: 0.8 },
+          { className: "outside", confidence: 0.9 },
+          { className: "unknown", confidence: null },
+        ][full[0]];
+      },
+    },
+    "@/lib/outsoleInput": {
+      ...f.deps["@/lib/outsoleInput"],
+      prepareSmallerOutsoleView: async (view) => view,
+    },
+  });
+
+  for (const [leftPhoto, rightPhoto, leftLabel, rightLabel, leftScore, rightScore] of [
+    ["0|", "1|", "inside", "outside", 0.8, 0.9],
+    ["1|", "0|", "outside", "inside", 0.9, 0.8],
+  ]) {
+    const response = await POST(pairRequest(leftPhoto, rightPhoto));
+    assert.equal(response.status, 200);
+    const stored = f.stored.at(-1);
+    assert.deepEqual([stored.left_class, stored.right_class], [leftLabel, rightLabel]);
+    assert.deepEqual([stored.left_confidence, stored.right_confidence], [leftScore, rightScore]);
+    const [left, right] = f.uploads.slice(-2);
+    assert.equal(left.path, stored.left_image_url);
+    assert.equal(right.path, stored.right_image_url);
+    assert.deepEqual([left.bytes.toString(), right.bytes.toString()], [leftPhoto, rightPhoto]);
+  }
+
+  for (const [left, right, side] of [["2|", "1|", "left"], ["1|", "2|", "right"]]) {
+    const response = await POST(pairRequest(left, right));
+    assert.equal(response.status, 422);
+    assert.deepEqual(await response.json(), { retakeSides: [side] });
+  }
+  assert.equal(f.uploads.length, 4);
+  assert.equal(f.stored.length, 2);
 });
 
 test("model outages remain retryable service errors rather than labeling the user's photos", async () => {
