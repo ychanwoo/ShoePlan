@@ -1,4 +1,5 @@
 import { execFileSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { dirname, resolve } from "node:path";
@@ -6,6 +7,7 @@ import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import sharp from "sharp";
 import ts from "typescript";
+import { compareRotation, rotateOutsolePhoto, summarizeSwappedSlots } from "./outsole-orientation.mjs";
 
 const repo = fileURLToPath(new URL("..", import.meta.url));
 const require = createRequire(import.meta.url);
@@ -81,7 +83,7 @@ function loadYoloDataset(directory, selectedSplit, crops) {
       console.error(`Skipping a missing source crop in ${originalSplit}`);
       return [];
     }
-    return [{ name: `${group}_${side}`, expected, image: readFileSync(path) }];
+    return [{ name: `${group}_${side}`, group, side, expected, image: readFileSync(path) }];
   });
 }
 
@@ -117,7 +119,10 @@ async function truncatedPhotos(entries, edgeCrops) {
         width: cropWidth,
         height: cropHeight,
       }).png().toBuffer();
-      return { name: `${entry.name} (${fromEnd ? "end" : "start"} ${fraction} crop)`, expected: "unknown", image };
+      return {
+        name: `${entry.name} (${fromEnd ? "end" : "start"} ${fraction} crop)`,
+        expected: "unknown", image, invalidCase: edgeCrops ? "edgeCrop" : "truncated",
+      };
     }));
   }))).flat();
 }
@@ -147,6 +152,19 @@ function previousSingleScale(output, bounds) {
     : { className: topClass, confidence: Number(confidence.toFixed(3)), topClass, rejectedBy };
 }
 
+function summarizeInvalidCases(rows, key) {
+  const cases = new Map();
+  for (const row of rows) {
+    if (row.expected !== "unknown") continue;
+    const name = row.invalidCase ?? "other";
+    const counts = cases.get(name) ?? { count: 0, total: 0 };
+    counts.total++;
+    if (wearClasses.includes(row[key].className)) counts.count++;
+    cases.set(name, counts);
+  }
+  return Object.fromEntries(cases);
+}
+
 function summarize(entries, key) {
   const count = (test) => entries.filter(test).length;
   const invalid = count((row) => row.expected === "unknown");
@@ -160,6 +178,12 @@ function summarize(entries, key) {
   return {
     invalidAccepted: { count: count((row) => row.expected === "unknown" && accepted(row)), total: invalid },
     validWithResult: { count: count((row) => row.expected !== "unknown" && accepted(row)), total: valid },
+    validRetakes: { count: count((row) => row.expected !== "unknown" && row[key].className === "unknown"), total: valid },
+    correctLabeled: {
+      count: count((row) => wearClasses.includes(row.expected) && row.expected === row[key].className),
+      total: count((row) => wearClasses.includes(row.expected)),
+    },
+    insideOutsideMixups: { insideAsOutside: matrix.inside.outside, outsideAsInside: matrix.outside.inside },
     errors: count((row) => row[key].className === "error"),
     confusionMatrix: matrix,
     perClass: Object.fromEntries(wearClasses.map((name) => [name, {
@@ -174,10 +198,12 @@ const { values } = parseArgs({
     dataset: { type: "string" }, yolo: { type: "string" }, crops: { type: "string" },
     split: { type: "string", default: "test" }, baseline: { type: "string", default: "766184e" },
     "model-server": { type: "string" }, "include-truncated": { type: "boolean" }, "include-edge-crops": { type: "boolean" },
+    orientation: { type: "boolean" },
   },
 });
 if (!["tuning", "test"].includes(values.split) || (values.dataset && values.yolo) ||
     (values.crops && !values.yolo)) throw Error("Choose one dataset and a tuning or test split");
+if (values.orientation && !values.yolo) throw Error("--orientation requires a ShoePlan YOLO export with left/right filenames");
 const dataset = values.dataset ? loadDataset(values.dataset, values.split)
   : values.yolo ? loadYoloDataset(values.yolo, values.split, values.crops) : await smokeDataset();
 if (values["include-truncated"]) dataset.push(...await truncatedPhotos(dataset, false));
@@ -208,7 +234,7 @@ async function evaluateRemoteView(view) {
 let beforeRemoteDisagreements = 0;
 let remoteDisagreements = 0;
 let remoteInferenceCount = 0;
-for (const { name, expected, image } of dataset) {
+for (const { name, group, side, expected, image, invalidCase } of dataset) {
   const before = await old(image).catch(() => ({ className: "error", confidence: null }));
   const prepared = await prepareOutsoleImage(image);
   let singleScale = { className: "unknown", confidence: null, topClass: null, rejectedBy: "photo-quality" };
@@ -218,6 +244,14 @@ for (const { name, expected, image } of dataset) {
     return output;
   }) : { className: "unknown", confidence: null };
   const row = { name, expected, before, singleScale, after };
+  if (values.orientation) {
+    const rotated = await prepareOutsoleImage(await rotateOutsolePhoto(image));
+    row.rotated = rotated
+      ? await analyzePreparedOutsole(rotated, (view) => detectOutsole(view.pixels))
+      : { className: "unknown", confidence: null };
+    if (group && wearClasses.includes(expected)) Object.assign(row, { group, side });
+    if (invalidCase) row.invalidCase = invalidCase;
+  }
   if (modelServer) {
     const form = new FormData();
     form.set("image", new Blob([image], { type: "image/jpeg" }), "outsole.jpg");
@@ -242,8 +276,23 @@ for (const { name, expected, image } of dataset) {
   rows.push(row);
 }
 if (!rows.length) throw Error("No test photos");
+const modelSha256 = () => createHash("sha256")
+  .update(readFileSync(process.env.SHOEPLAN_ONNX_MODEL_PATH ?? resolve(repo, "models", "best.onnx")))
+  .digest("hex");
 console.log(JSON.stringify({
   rows, before: summarize(rows, "before"), singleScale: summarize(rows, "singleScale"), after: summarize(rows, "after"),
+  ...(values.orientation && { orientation: {
+    modelSha256: modelSha256(),
+    split: values.split,
+    representation: values.crops ? "sourceCrops" : "yoloExport",
+    invalidAcceptanceByCase: {
+      original: summarizeInvalidCases(rows, "after"),
+      rotated: summarizeInvalidCases(rows, "rotated"),
+    },
+    rotated: summarize(rows, "rotated"),
+    rotationComparison: compareRotation(rows),
+    swappedSlots: summarizeSwappedSlots(rows),
+  } }),
   ...(modelServer && { beforeFastApi: summarize(rows, "beforeFastApi"), fastApi: summarize(rows, "fastApi"), beforeRemoteDisagreements, remoteDisagreements, remoteInferenceCount }),
 }, null, 2));
 if (remoteDisagreements) process.exitCode = 1;
