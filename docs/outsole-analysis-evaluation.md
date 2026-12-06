@@ -26,6 +26,43 @@ Set `DATASET_DIR` to the extracted ShoePlan v5 YOLO26 export and `CROPS_DIR` to 
 
 For a separate dataset, use `--dataset path/to/manifest.json` with an array of records. Each record needs a photo `path` relative to the manifest, the shoe-pair `group`, a `split` of `tuning` or `test`, and an `expected` label of `inside`, `insufficient`, `neutral`, `outside`, or `unknown` for an invalid or ambiguous photo. Use `valid` for a suitable photo with no agreed wear label. These photos count toward coverage only. Keep source photos and reports with private identifiers outside Git.
 
+## Baseline and photo orientation
+
+Run the comparison on the YOLO export and then on the corresponding source crops. Exported images and crops are two views of the same shoes. Record them separately. Leave the JSON reports outside Git.
+
+```sh
+node scripts/evaluate-outsole.mjs --yolo "$DATASET_DIR" --orientation > /tmp/outsole-export.json
+node scripts/evaluate-outsole.mjs --yolo "$DATASET_DIR" --crops "$CROPS_DIR" --orientation \
+  --include-truncated --include-edge-crops > /tmp/outsole-crops.json
+```
+
+Use `after` as the current model's baseline. Each orientation report includes the model SHA-256, split and image representation. Compare `orientation.invalidAcceptanceByCase` to track edge crops separately from more heavily truncated photos. The `orientation.rotated` section uses the same labels and evaluation split after applying EXIF orientation and rotating the resulting pixels by 180°. The rotation is encoded as PNG to avoid additional lossy compression. `orientation.rotationComparison` records corrected and regressed labels and changes between predictions. `unknown` in predictions means retake, while `neutral` is the named 판별 불가 class. Neither image rotation nor a slot swap changes the photo's ground-truth label.
+
+`orientation.swappedSlots` uses complete left/right pairs with an unambiguous label and one image per side. It projects the same per-photo results onto the opposite slots, matching the current API's per-photo classification and slot-based attribution. The slot accuracy denominator covers only pairs that yield two results, since the API saves neither side if either photo requests a retake. See the API test for direct coverage of the model response, stored photo, and retake message being assigned to the submitted slot. Pairs with the same ground-truth label can show identical class accuracy after a swap even though the photos move to the wrong slots.
+
+### Results on the existing labeled set
+
+The original YOLO test split has 40 photos. Excluding two shoe groups also present in training or validation leaves 38 photos from 21 groups. Both representations below use the same shoe groups and the same ONNX file. These photos have been reused for evaluation, so the numbers describe this set.
+
+| Measure | Export | Export rotated 180° | Source crops | Source crops rotated 180° |
+| --- | ---: | ---: | ---: | ---: |
+| Correct wear label | 22/38 | 20/38 | 18/38 | 15/38 |
+| 과회내 correct | 1/10 | 2/10 | 2/10 | 2/10 |
+| 과회외 correct | 6/8 | 3/8 | 4/8 | 4/8 |
+| 판별 불가 correct | 7/10 | 8/10 | 7/10 | 8/10 |
+| 마모 없음 correct | 8/10 | 7/10 | 5/10 | 1/10 |
+| Labeled photos sent to retake | 3/38 | 3/38 | 12/38 | 14/38 |
+| 과회내 predicted as 과회외 | 2/10 | 2/10 | 2/10 | 1/10 |
+| 과회외 predicted as 과회내 | 1/8 | 1/8 | 0/8 | 0/8 |
+| Incorrectly accepted, about half removed | — | — | 0/13 | 0/13 |
+| Incorrectly accepted, one fifth removed at either end | — | — | 4/26 | 8/26 |
+
+On the source crops, 10 of 38 labeled photos changed prediction after rotation. Of the two original 과회내 → 과회외 crop errors, one stayed 과회외 and one requested a retake. Neither became a correct prediction. Blank photos and catalog side views were rejected in all 10 original smoke cases.
+
+There are 17 complete pairs in each representation. All complete pairs share a ground-truth class across their two sides, so swapping the slots leaves the class accuracy unchanged on this set. Two results were available for 15/17 export pairs and 10/17 source-crop pairs in either order. Physical-side attribution still follows the submitted slot. A local API run submitted each of the 17 source-crop pairs in both orders (34 requests), with the actual ONNX model and in-memory authentication and storage fixtures. Each order returned two results for 10 pairs, a one-side retake for four pairs, and two retakes for three pairs. Swapping the uploads moved the corresponding results and photos on successful requests and moved the retake to the opposite slot on every one-side retake.
+
+A uniform 180° rotation hurts overall accuracy on both representations and doubles the number of accepted edge crops in this comparison. Use the baseline to evaluate any orientation correction or side-detection candidate before changing app behavior.
+
 ## Earlier two-scale comparison
 
 The ShoePlan export has overlapping shoe IDs across its original splits. Excluding IDs present in training or validation left 38 test photos from 21 shoe groups. The export and source-crop rows represent the same test shoes. These photos were reused to compare changes on the same inputs.
