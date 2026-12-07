@@ -98,6 +98,28 @@ For eight warm two-photo requests per representation on the local CPU, the media
 
 The candidate abstained on all test photos and variants. The candidate also abstained on all 62 YOLO export views and 60 crop views from the separate validation split. The shape rules work on the controlled silhouette fixture, but busy backgrounds, a second shoe at the edge, and tightly framed soles leave too little reliable foreground to use this candidate. Keep the current pipeline. The paired upright and upside-down results show what a reliable direction cue could recover on these shoes. Evaluate a direction cue that can locate the toe and heel on cluttered or tightly framed soles before changing the wear model or enabling a production correction.
 
+## Inward-wear error analysis
+
+Replay the upright inward-wear cases using the visual orientation manifest from the conditional experiment. The existing YOLO annotations supply the wear label. This offline report exposes both scales' top score per class and the current scorer's per-view decision. It intentionally skips the historical comparison. Run it once with source crops and again without `--crops` to compare the corresponding YOLO images. Keep the per-image JSON and review notes outside Git.
+
+```sh
+node scripts/evaluate-outsole.mjs --yolo "$DATASET_DIR" --crops "$CROPS_DIR" \
+  --trace-inside --orientation-labels "$TEST_LABELS" > /tmp/inward-source-crops.json
+node scripts/evaluate-outsole.mjs --yolo "$DATASET_DIR" \
+  --trace-inside --orientation-labels "$TEST_LABELS" > /tmp/inward-yolo-export.json
+```
+
+| Stage that determined the source-crop result | Cases | What the trace showed |
+| --- | ---: | --- |
+| The model favored another class that passed the rules | 5 | Three became 판별 불가 and two became 과회외. One outward call was sensitive to framing and scale. The other stayed outward across both scales and both representations. |
+| Detection gates requested a retake | 2 | The stronger detections were outward and too close to or beyond the photo boundary. The corresponding YOLO images classified as 판별 불가 and 과회외. |
+| Photo preparation requested a retake | 1 | The crop's shorter side was 124 px, below the 128 px minimum. Its larger YOLO counterpart passed preparation but classified as 판별 불가. |
+| Correctly classified | 2 | Both scales favored inward wear. |
+
+Across the seven missed crops that reached inference, the highest inward score was **0.033**. The current minimum score is **0.30**. The two boundary retakes did not hide a usable inward prediction. The paired YOLO representations also produced only 2/10 correct. The source photos were visually compared where available, with no wear labels changed.
+
+The next candidate should be a targeted retraining experiment. Keep the current geometry and photo-quality rules fixed for a weight-only comparison. Prioritize valid inward-wear images with visually confirmed labels in the training split and review ambiguous training examples separately. Keep the inspected shoe groups available for regression, and use a separate, untouched set of shoe groups for any deployment decision. Report per-class recall, inward/outward mixups, valid-photo retakes, and invalid-photo acceptance by crop type.
+
 ## Earlier two-scale comparison
 
 The ShoePlan export has overlapping shoe IDs across its original splits. Excluding IDs present in training or validation left 38 test photos from 21 shoe groups. The export and source-crop rows represent the same test shoes. These photos were reused to compare changes on the same inputs.

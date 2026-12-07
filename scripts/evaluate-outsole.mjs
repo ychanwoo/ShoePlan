@@ -10,17 +10,18 @@ import sharp from "sharp";
 import ts from "typescript";
 import { compareRotation, rotateOutsolePhoto, summarizeSwappedSlots } from "./outsole-orientation.mjs";
 import { correctOutsoleOrientation, detectOutsoleOrientation } from "./outsole-conditional-orientation.mjs";
+import { traceOutsolePair, traceOutsoleView } from "./outsole-decision-trace.mjs";
 
 const repo = fileURLToPath(new URL("..", import.meta.url));
 const require = createRequire(import.meta.url);
 
-function loadModule(name, cache, baseline) {
+function loadModule(name, cache, baseline, extraExports = "") {
   if (cache.has(name)) return cache.get(name);
   const file = `src/lib/${name}.ts`;
   const source = baseline
     ? execFileSync("git", ["show", `${baseline}:${file}`], { cwd: repo, encoding: "utf8" })
     : readFileSync(resolve(repo, file), "utf8");
-  const { outputText } = ts.transpileModule(source, {
+  const { outputText } = ts.transpileModule(source + extraExports, {
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, esModuleInterop: true },
   });
   const exports = {};
@@ -203,6 +204,7 @@ const { values } = parseArgs({
     orientation: { type: "boolean" },
     "conditional-orientation": { type: "boolean" },
     "orientation-labels": { type: "string" },
+    "trace-inside": { type: "boolean" },
   },
 });
 if (!["tuning", "test"].includes(values.split) || (values.dataset && values.yolo) ||
@@ -210,14 +212,20 @@ if (!["tuning", "test"].includes(values.split) || (values.dataset && values.yolo
 if (values.orientation && !values.yolo) throw Error("--orientation requires a ShoePlan YOLO export with left/right filenames");
 const conditional = values["conditional-orientation"];
 const orientationLabelsFile = values["orientation-labels"];
+const diagnostic = values["trace-inside"];
+if (diagnostic && (!values.yolo || !orientationLabelsFile || conditional || values.orientation ||
+    values["model-server"] || values["include-truncated"] || values["include-edge-crops"])) {
+  throw Error("Inside diagnosis requires a YOLO export and visual orientation labels with no other experiment flags");
+}
 if (conditional && (values.dataset || (values.yolo && !orientationLabelsFile) || values["model-server"])) {
   throw Error("Conditional orientation uses local inference and requires orientation labels for a YOLO export");
 }
-if (orientationLabelsFile && (!conditional || !values.yolo)) throw Error("Orientation labels require a conditional YOLO evaluation");
+if (orientationLabelsFile && (!(conditional || diagnostic) || !values.yolo)) throw Error("Orientation labels require a conditional YOLO evaluation");
 const orientationLabels = orientationLabelsFile ? JSON.parse(readFileSync(orientationLabelsFile, "utf8")) : {};
-const dataset = values.dataset ? loadDataset(values.dataset, values.split)
+let dataset = values.dataset ? loadDataset(values.dataset, values.split)
   : values.yolo ? loadYoloDataset(values.yolo, values.split, values.crops) : await smokeDataset();
-if (conditional && values.yolo) {
+if (diagnostic) dataset = dataset.filter((row) => row.expected === "inside");
+if ((conditional || diagnostic) && values.yolo) {
   for (const { name } of dataset) {
     if (!["toeUp", "toeDown", "sideways", "uncertain"].includes(orientationLabels[name])) {
       throw Error(`Missing or invalid visual orientation label for ${name}`);
@@ -227,11 +235,14 @@ if (conditional && values.yolo) {
 if (values["include-truncated"]) dataset.push(...await truncatedPhotos(dataset, false));
 if (values["include-edge-crops"]) dataset.push(...await truncatedPhotos(dataset, true));
 process.chdir(repo);
-const old = conditional ? null : loadModule("outsoleModel", new Map(), values.baseline).analyzeOutsoleImage;
+const old = conditional || diagnostic ? null : loadModule("outsoleModel", new Map(), values.baseline).analyzeOutsoleImage;
 const cache = new Map();
 const { prepareOutsoleImage, prepareSmallerOutsoleView } = loadModule("outsoleInput", cache);
+// Expose the original scorer only in the offline diagnostic runner.
+const decision = loadModule("outsoleDecision", cache, undefined, diagnostic
+  ? "\nexport { scoreOutsoleView, MINIMUM_SCORE, MINIMUM_CLASS_MARGIN };" : "");
+const { analyzePreparedOutsole, classifyOutsoleViews } = decision;
 const { detectOutsole } = loadModule("outsoleModel", cache);
-const { analyzePreparedOutsole, classifyOutsoleViews } = loadModule("outsoleDecision", cache);
 const rows = [];
 const noResult = { className: "unknown", confidence: null };
 const inferView = (view) => detectOutsole(view.pixels);
@@ -261,15 +272,28 @@ let beforeRemoteDisagreements = 0;
 let remoteDisagreements = 0;
 let remoteInferenceCount = 0;
 for (const { name, group, side, expected, image, invalidCase } of dataset) {
-  const before = conditional ? null : await old(image).catch(() => ({ className: "error", confidence: null }));
-  const prepared = await prepareOutsoleImage(image);
+  const before = conditional || diagnostic ? null : await old(image).catch(() => ({ className: "error", confidence: null }));
+  const inputRotated = diagnostic && orientationLabels[name] === "toeDown";
+  const photo = inputRotated ? await rotateOutsolePhoto(image) : image;
+  const prepared = await prepareOutsoleImage(photo);
+  const traces = {};
   let singleScale = { className: "unknown", confidence: null, topClass: null, rejectedBy: "photo-quality" };
   const after = prepared ? await analyzePreparedOutsole(prepared, async (view) => {
     const output = await detectOutsole(view.pixels);
     if (view === prepared) singleScale = previousSingleScale(output, view.bounds);
+    if (diagnostic) traces[view === prepared ? "full" : "smaller"] = traceOutsoleView(output, view.bounds, decision);
     return output;
   }) : { className: "unknown", confidence: null };
   const row = { name, expected, before, singleScale, after };
+  if (diagnostic) {
+    row.inputRotated = inputRotated;
+    row.visualOrientation = orientationLabels[name];
+    row.trace = { ...traceOutsolePair(traces.full, traces.smaller, after, decision), ...traces };
+    if (!prepared) {
+      const metadata = await sharp(photo, { limitInputPixels: 32_000_000 }).metadata().catch(() => null);
+      if (metadata) row.trace.photo = { ...metadata.autoOrient, format: metadata.format };
+    }
+  }
   if (values.orientation || conditional) {
     const rotatedPhoto = await rotateOutsolePhoto(image);
     row.rotated = await analyzePhoto(rotatedPhoto);
@@ -365,7 +389,10 @@ function summarizeConditional() {
 }
 
 console.log(JSON.stringify({
-  rows, ...(!conditional && { before: summarize(rows, "before") }), singleScale: summarize(rows, "singleScale"), after: summarize(rows, "after"),
+  rows, ...(!conditional && !diagnostic && { before: summarize(rows, "before") }), singleScale: summarize(rows, "singleScale"), after: summarize(rows, "after"),
+  ...(diagnostic && { diagnosis: {
+    modelSha256: modelSha256(), split: values.split, representation: values.crops ? "sourceCrops" : "yoloExport",
+  } }),
   ...(conditional && { conditionalOrientation: {
     modelSha256: modelSha256(),
     split: values.split,
