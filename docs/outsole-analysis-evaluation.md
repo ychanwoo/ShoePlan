@@ -120,6 +120,62 @@ Across the seven missed crops that reached inference, the highest inward score w
 
 The next candidate should be a targeted retraining experiment. Keep the current geometry and photo-quality rules fixed for a weight-only comparison. Prioritize valid inward-wear images with visually confirmed labels in the training split and review ambiguous training examples separately. Keep the inspected shoe groups available for regression, and use a separate, untouched set of shoe groups for any deployment decision. Report per-class recall, inward/outward mixups, valid-photo retakes, and invalid-photo acceptance by crop type.
 
+## Shoe-group split and retraining
+
+Build training and validation inputs from the existing YOLO export, using the shoe ID for every side and augmented variant. Exclude shoe IDs present in more than one of the original splits. The split script checks for byte-identical exported images across the resulting splits, copies existing label files without editing them, and writes a receipt outside the repository.
+
+| Split | Shoe groups | Images after group exclusions |
+| --- | ---: | ---: |
+| Training | 277 | 1,102 before sampling, 704 sampled entries |
+| Validation | 15 | 29 |
+| Regression test | 21 | 38 |
+
+Three overlapping shoe IDs were excluded. Training samples one existing variant per side for the other categories and up to three per inward-wear side, repeating the selected inward examples once. The 704 entries include 204 inward-wear entries. The 38 test photos were already used for earlier diagnosis. Six additional labeled crops from three groups outside the available export are reported separately. They lack a no-wear example, and the older checkpoint only identifies its training manifest as `/content/data.yaml`, so prior exposure to these three groups could not be verified. Use them as a supplementary check.
+
+This experiment fine-tunes the detection head from the existing `best-v4.pt` checkpoint for four epochs. Training uses 384 px inputs. The export uses the app's existing 768 px FP32 input, one image per call, 300 detections, and the original class order. The recorded run used Apple MPS locally. The training script also supports CUDA for a Colab runtime. Keep the photos, checkpoints, and per-image reports outside Git.
+
+```sh
+python scripts/prepare-outsole-retraining.py --yolo "$DATASET_DIR" --crops "$CROPS_DIR" \
+  --output "$EXPERIMENT/dataset"
+python -m pip install 'ultralytics==8.4.72' 'onnx>=1.16,<2'
+python scripts/train-outsole-candidate.py --data "$EXPERIMENT/dataset/data.yaml" \
+  --checkpoint "$STARTING_CHECKPOINT" --output "$EXPERIMENT/candidate"
+node scripts/compare-outsole-weights.mjs --baseline models/best.onnx \
+  --candidate "$EXPERIMENT/candidate/candidate.onnx" --yolo "$DATASET_DIR" --crops "$CROPS_DIR" \
+  --extra "$EXPERIMENT/dataset/extra-crops.json" --output "$EXPERIMENT/comparison"
+```
+
+The comparison validates both ONNX input/output contracts and evaluates the same images through the unchanged two-scale Node pipeline. It reports per-class predictions, inward/outward mixups, retakes, false acceptance by crop type, and median local warm CPU time on the same complete pairs.
+
+### First candidate results
+
+| Measure | Current model | Retrained candidate |
+| --- | ---: | ---: |
+| Source crops, correct wear label | 18/38 | 17/38 |
+| Source crops, 과회내 correct (original orientation) | 2/10 | 1/10 |
+| Upright 과회내 cases from the prior diagnosis | 2/10 | 2/10 |
+| Source crops, 과회외 correct | 4/8 | 6/8 |
+| Source crops, 판별 불가 correct | 7/10 | 7/10 |
+| Source crops, 마모 없음 correct | 5/10 | 3/10 |
+| Source crops, valid photos sent to retake | 12/38 | 16/38 |
+| Source crops, 과회내 → 과회외 / 과회외 → 과회내 | 2 / 0 | 2 / 0 |
+| Edge crops given a wear label | 4/26 | 10/26 |
+| Heavily truncated photos given a wear label | 0/13 | 1/13 |
+| Blank or catalog side-view photos given a wear label | 0/10 | 0/10 |
+| YOLO export, correct wear label | 22/38 | 21/38 |
+| YOLO export, 과회내 correct | 1/10 | 2/10 |
+| YOLO export, 과회외 correct | 6/8 | 6/8 |
+| YOLO export, 판별 불가 correct | 7/10 | 7/10 |
+| YOLO export, 마모 없음 correct | 8/10 | 6/10 |
+| YOLO export, valid photos sent to retake | 3/38 | 9/38 |
+| YOLO export, 과회내 → 과회외 / 과회외 → 과회내 | 2 / 1 | 1 / 1 |
+| Extra crops, correct wear label | 2/6 | 2/6 |
+| Extra crops, 과회내 correct | 0/2 | 0/2 |
+
+For eight complete pairs per representation, the warm local CPU median changed from 337 to 326 ms on source crops and from 376 to 403 ms on YOLO exports. These are local measurements, and this set is too small to establish a latency improvement. All 38 original source crops, their corresponding YOLO images, and the generated negatives were matched between runs.
+
+Keep the current model. The candidate's small inward-wear improvement on exported images did not carry over to source crops or the extra crops, while crop rejection and no-wear recall regressed. The candidate newly accepted seven previously rejected crops. Four gained an eligible detection at one scale, and three gained eligible detections at both scales. In one case an outward-wear box moved from 5.1 px beyond the photo edge to 4.8 px inside it, clearing the 4 px margin while the sole was still clipped. Preserve the split and evaluate photo completeness separately from wear classification before choosing the next training change. A broader independent test set is still needed before deciding to replace the production checkpoint.
+
 ## Earlier two-scale comparison
 
 The ShoePlan export has overlapping shoe IDs across its original splits. Excluding IDs present in training or validation left 38 test photos from 21 shoe groups. The export and source-crop rows represent the same test shoes. These photos were reused to compare changes on the same inputs.
