@@ -205,6 +205,7 @@ const { values } = parseArgs({
     "conditional-orientation": { type: "boolean" },
     "orientation-labels": { type: "string" },
     "trace-inside": { type: "boolean" },
+    "benchmark-weights": { type: "boolean" },
   },
 });
 if (!["tuning", "test"].includes(values.split) || (values.dataset && values.yolo) ||
@@ -213,6 +214,10 @@ if (values.orientation && !values.yolo) throw Error("--orientation requires a Sh
 const conditional = values["conditional-orientation"];
 const orientationLabelsFile = values["orientation-labels"];
 const diagnostic = values["trace-inside"];
+const weightsBenchmark = values["benchmark-weights"];
+if (weightsBenchmark && (conditional || diagnostic || values.orientation || values["model-server"])) {
+  throw Error("Weights benchmarking uses the current local pipeline without orientation experiments");
+}
 if (diagnostic && (!values.yolo || !orientationLabelsFile || conditional || values.orientation ||
     values["model-server"] || values["include-truncated"] || values["include-edge-crops"])) {
   throw Error("Inside diagnosis requires a YOLO export and visual orientation labels with no other experiment flags");
@@ -235,7 +240,7 @@ if ((conditional || diagnostic) && values.yolo) {
 if (values["include-truncated"]) dataset.push(...await truncatedPhotos(dataset, false));
 if (values["include-edge-crops"]) dataset.push(...await truncatedPhotos(dataset, true));
 process.chdir(repo);
-const old = conditional || diagnostic ? null : loadModule("outsoleModel", new Map(), values.baseline).analyzeOutsoleImage;
+const old = conditional || diagnostic || weightsBenchmark ? null : loadModule("outsoleModel", new Map(), values.baseline).analyzeOutsoleImage;
 const cache = new Map();
 const { prepareOutsoleImage, prepareSmallerOutsoleView } = loadModule("outsoleInput", cache);
 // Expose the original scorer only in the offline diagnostic runner.
@@ -272,7 +277,7 @@ let beforeRemoteDisagreements = 0;
 let remoteDisagreements = 0;
 let remoteInferenceCount = 0;
 for (const { name, group, side, expected, image, invalidCase } of dataset) {
-  const before = conditional || diagnostic ? null : await old(image).catch(() => ({ className: "error", confidence: null }));
+  const before = old ? await old(image).catch(() => ({ className: "error", confidence: null })) : null;
   const inputRotated = diagnostic && orientationLabels[name] === "toeDown";
   const photo = inputRotated ? await rotateOutsolePhoto(image) : image;
   const prepared = await prepareOutsoleImage(photo);
@@ -285,6 +290,7 @@ for (const { name, group, side, expected, image, invalidCase } of dataset) {
     return output;
   }) : { className: "unknown", confidence: null };
   const row = { name, expected, before, singleScale, after };
+  if (weightsBenchmark && invalidCase) row.invalidCase = invalidCase;
   if (diagnostic) {
     row.inputRotated = inputRotated;
     row.visualOrientation = orientationLabels[name];
@@ -337,6 +343,15 @@ if (!rows.length) throw Error("No test photos");
 const modelSha256 = () => createHash("sha256")
   .update(readFileSync(process.env.SHOEPLAN_ONNX_MODEL_PATH ?? resolve(repo, "models", "best.onnx")))
   .digest("hex");
+async function analyzePairForTiming(images, correct = false) {
+  const start = performance.now();
+  const prepared = await Promise.all(images.map(async (image) =>
+    prepareOutsoleImage(correct ? await correctOutsoleOrientation(image) : image)));
+  if (!prepared.every(Boolean)) return null;
+  await Promise.all(prepared.map((view) => analyzePreparedOutsole(view, inferView)));
+  return Math.round(performance.now() - start);
+}
+
 async function measurePairTimes() {
   const groups = new Map();
   for (const photo of dataset) {
@@ -349,18 +364,14 @@ async function measurePairTimes() {
   const baseline = [];
   const candidate = [];
   for (const [index, pair] of pairs.entries()) {
-    const images = [pair[0].image, await rotateOutsolePhoto(pair[1].image)];
-    for (const fix of index % 2 ? [true, false] : [false, true]) {
-      const start = performance.now();
-      const prepared = await Promise.all(images.map(async (image) =>
-        prepareOutsoleImage(fix ? await correctOutsoleOrientation(image) : image)));
-      if (prepared.every(Boolean)) {
-        await Promise.all(prepared.map((view) => analyzePreparedOutsole(view, inferView)));
-      }
-      (fix ? candidate : baseline).push(Math.round(performance.now() - start));
+    const images = [pair[0].image, conditional ? await rotateOutsolePhoto(pair[1].image) : pair[1].image];
+    const order = conditional ? (index % 2 ? [true, false] : [false, true]) : [false];
+    for (const fix of order) {
+      const elapsed = await analyzePairForTiming(images, fix);
+      (fix ? candidate : baseline).push(elapsed);
     }
   }
-  return { baselineMs: baseline, candidateMs: candidate };
+  return conditional ? { baselineMs: baseline, candidateMs: candidate } : baseline;
 }
 
 function summarizeConditional() {
@@ -389,7 +400,11 @@ function summarizeConditional() {
 }
 
 console.log(JSON.stringify({
-  rows, ...(!conditional && !diagnostic && { before: summarize(rows, "before") }), singleScale: summarize(rows, "singleScale"), after: summarize(rows, "after"),
+  rows, ...(old && { before: summarize(rows, "before") }), singleScale: summarize(rows, "singleScale"), after: summarize(rows, "after"),
+  ...(weightsBenchmark && { weightsBenchmark: {
+    modelSha256: modelSha256(), invalidAcceptanceByCase: summarizeInvalidCases(rows, "after"),
+    pairMs: values.yolo ? await measurePairTimes() : [],
+  } }),
   ...(diagnostic && { diagnosis: {
     modelSha256: modelSha256(), split: values.split, representation: values.crops ? "sourceCrops" : "yoloExport",
   } }),
