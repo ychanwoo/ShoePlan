@@ -206,6 +206,7 @@ const { values } = parseArgs({
     "orientation-labels": { type: "string" },
     "trace-inside": { type: "boolean" },
     "benchmark-weights": { type: "boolean" },
+    "compare-clipping": { type: "string" },
   },
 });
 if (!["tuning", "test"].includes(values.split) || (values.dataset && values.yolo) ||
@@ -215,6 +216,8 @@ const conditional = values["conditional-orientation"];
 const orientationLabelsFile = values["orientation-labels"];
 const diagnostic = values["trace-inside"];
 const weightsBenchmark = values["benchmark-weights"];
+const clippingRevision = values["compare-clipping"];
+if (clippingRevision && !weightsBenchmark) throw Error("Clipping comparison requires --benchmark-weights");
 if (weightsBenchmark && (conditional || diagnostic || values.orientation || values["model-server"])) {
   throw Error("Weights benchmarking uses the current local pipeline without orientation experiments");
 }
@@ -247,6 +250,8 @@ const { prepareOutsoleImage, prepareSmallerOutsoleView } = loadModule("outsoleIn
 const decision = loadModule("outsoleDecision", cache, undefined, diagnostic
   ? "\nexport { scoreOutsoleView, MINIMUM_SCORE, MINIMUM_CLASS_MARGIN };" : "");
 const { analyzePreparedOutsole, classifyOutsoleViews } = decision;
+const clippingBaseline = clippingRevision
+  ? loadModule("outsoleDecision", new Map(), clippingRevision).classifyOutsoleViews : null;
 const { detectOutsole } = loadModule("outsoleModel", cache);
 const rows = [];
 const noResult = { className: "unknown", confidence: null };
@@ -282,15 +287,22 @@ for (const { name, group, side, expected, image, invalidCase } of dataset) {
   const photo = inputRotated ? await rotateOutsolePhoto(image) : image;
   const prepared = await prepareOutsoleImage(photo);
   const traces = {};
+  const clippingViews = [];
   let singleScale = { className: "unknown", confidence: null, topClass: null, rejectedBy: "photo-quality" };
   const after = prepared ? await analyzePreparedOutsole(prepared, async (view) => {
     const output = await detectOutsole(view.pixels);
     if (view === prepared) singleScale = previousSingleScale(output, view.bounds);
     if (diagnostic) traces[view === prepared ? "full" : "smaller"] = traceOutsoleView(output, view.bounds, decision);
+    if (clippingBaseline) clippingViews[view === prepared ? 0 : 1] = { view, output };
     return output;
   }) : { className: "unknown", confidence: null };
   const row = { name, expected, before, singleScale, after };
   if (weightsBenchmark && invalidCase) row.invalidCase = invalidCase;
+  if (clippingBaseline) {
+    row.clippingBaseline = prepared
+      ? clippingBaseline(clippingViews[0].view, clippingViews[1].view, clippingViews[0].output, clippingViews[1].output)
+      : noResult;
+  }
   if (diagnostic) {
     row.inputRotated = inputRotated;
     row.visualOrientation = orientationLabels[name];
@@ -343,12 +355,21 @@ if (!rows.length) throw Error("No test photos");
 const modelSha256 = () => createHash("sha256")
   .update(readFileSync(process.env.SHOEPLAN_ONNX_MODEL_PATH ?? resolve(repo, "models", "best.onnx")))
   .digest("hex");
-async function analyzePairForTiming(images, correct = false) {
+async function analyzePairForTiming(images, alternative = false) {
   const start = performance.now();
   const prepared = await Promise.all(images.map(async (image) =>
-    prepareOutsoleImage(correct ? await correctOutsoleOrientation(image) : image)));
+    prepareOutsoleImage(conditional && alternative ? await correctOutsoleOrientation(image) : image)));
   if (!prepared.every(Boolean)) return null;
-  await Promise.all(prepared.map((view) => analyzePreparedOutsole(view, inferView)));
+  if (clippingBaseline) {
+    const classify = alternative ? classifyOutsoleViews : clippingBaseline;
+    await Promise.all(prepared.map(async (view) => {
+      const smaller = await prepareSmallerOutsoleView(view);
+      const [full, scaled] = await Promise.all([inferView(view), inferView(smaller)]);
+      return classify(view, smaller, full, scaled);
+    }));
+  } else {
+    await Promise.all(prepared.map((view) => analyzePreparedOutsole(view, inferView)));
+  }
   return Math.round(performance.now() - start);
 }
 
@@ -363,15 +384,16 @@ async function measurePairTimes() {
   const pairs = [...groups.values()].filter((pair) => pair.length === 2 && pair[0].side !== pair[1].side).slice(0, 8);
   const baseline = [];
   const candidate = [];
+  const compare = conditional || Boolean(clippingBaseline);
   for (const [index, pair] of pairs.entries()) {
     const images = [pair[0].image, conditional ? await rotateOutsolePhoto(pair[1].image) : pair[1].image];
-    const order = conditional ? (index % 2 ? [true, false] : [false, true]) : [false];
+    const order = compare ? (index % 2 ? [true, false] : [false, true]) : [false];
     for (const fix of order) {
       const elapsed = await analyzePairForTiming(images, fix);
       (fix ? candidate : baseline).push(elapsed);
     }
   }
-  return conditional ? { baselineMs: baseline, candidateMs: candidate } : baseline;
+  return compare ? { baselineMs: baseline, candidateMs: candidate } : baseline;
 }
 
 function summarizeConditional() {
@@ -403,7 +425,13 @@ console.log(JSON.stringify({
   rows, ...(old && { before: summarize(rows, "before") }), singleScale: summarize(rows, "singleScale"), after: summarize(rows, "after"),
   ...(weightsBenchmark && { weightsBenchmark: {
     modelSha256: modelSha256(), invalidAcceptanceByCase: summarizeInvalidCases(rows, "after"),
-    pairMs: values.yolo ? await measurePairTimes() : [],
+    pairMs: values.yolo && !clippingBaseline ? await measurePairTimes() : [],
+  } }),
+  ...(clippingBaseline && { clipping: {
+    baseline: summarize(rows, "clippingBaseline"),
+    baselineInvalid: summarizeInvalidCases(rows, "clippingBaseline"),
+    candidateInvalid: summarizeInvalidCases(rows, "after"),
+    pairTiming: values.yolo ? await measurePairTimes() : null,
   } }),
   ...(diagnostic && { diagnosis: {
     modelSha256: modelSha256(), split: values.split, representation: values.crops ? "sourceCrops" : "yoloExport",

@@ -176,6 +176,35 @@ For eight complete pairs per representation, the warm local CPU median changed f
 
 Keep the current model. The candidate's small inward-wear improvement on exported images did not carry over to source crops or the extra crops, while crop rejection and no-wear recall regressed. The candidate newly accepted seven previously rejected crops. Four gained an eligible detection at one scale, and three gained eligible detections at both scales. In one case an outward-wear box moved from 5.1 px beyond the photo edge to 4.8 px inside it, clearing the 4 px margin while the sole was still clipped. Preserve the split and evaluate photo completeness separately from wear classification before choosing the next training change. A broader independent test set is still needed before deciding to replace the production checkpoint.
 
+## Clipped outsole ends
+
+The first retrained candidate newly accepted seven truncated photos. Four gained an eligible detection at one scale and three gained eligible detections at both scales. A subset moved the predicted box entirely inside the frame, so box geometry cannot identify every truncated sole. The current fix handles the case in which one qualified view shows a shoe end outside the photo and the other view treats the same sole as in frame.
+
+The check runs on the existing two model outputs. It looks for two detections that agree on the class with at least 70% box IoU in photo coordinates. It requests a retake if either box extends past a long-axis end of the photo by at least 0.3% of that axis. During verification, a strict zero-overhang version also reclassified a complete YOLO export because one detection drifted roughly half a pixel beyond an edge; the 0.3% tolerance preserved that result. Side overhang alone does not trigger the new retake, preserving the existing closely framed no-wear cases. The check adds no inference calls.
+
+For development, 48 source crops from training-only shoe groups provided 64 examples with one fifth removed from either end and 32 with about half removed. Replaying both rules on the same detections reduced edge-crop false acceptance from 23/64 to 16/64. Accepted complete photos remained 34/48 and half-crop false acceptance remained 1/32. The regression photos below are from different shoe groups, and the first regression run informed the small-overhang tolerance.
+
+```sh
+node scripts/evaluate-outsole.mjs --yolo "$DATASET_DIR" --crops "$CROPS_DIR" \
+  --benchmark-weights --compare-clipping ba1ba06 --include-truncated --include-edge-crops
+node scripts/evaluate-outsole.mjs --yolo "$DATASET_DIR" --benchmark-weights --compare-clipping ba1ba06
+node scripts/evaluate-outsole.mjs --benchmark-weights --compare-clipping ba1ba06
+```
+
+| Regression measure | Previous rule | New rule |
+| --- | ---: | ---: |
+| Edge crops given a wear label | 4/26 | 2/26 |
+| Heavily truncated photos given a wear label | 0/13 | 0/13 |
+| Blank or catalog side views given a wear label | 0/10 | 0/10 |
+| Source-crop retakes on labeled photos | 12/38 | 12/38 |
+| Source-crop correct wear label | 18/38 | 18/38 |
+| YOLO export retakes on labeled photos | 3/38 | 3/38 |
+| YOLO export correct wear label | 22/38 | 22/38 |
+
+All valid predictions and scores matched their prior values on both representations. Source-crop class recalls were 2/10 과회내, 4/8 과회외, 7/10 판별 불가, and 5/10 마모 없음 in both runs. Warm two-photo CPU medians were 315 and 317 ms across the same eight local pairs; this small sample does not establish a latency change.
+
+The API regression uses the real batch classifier and in-memory storage with a previous result. It verifies HTTP 422 with only the affected slot and no write. A separate local mobile Chrome run used real photos and the current ONNX model, showing the correct left- and right-side retake prompts, retaining the unaffected preview, and successfully saving after replacing only the clipped photo. Two edge crops still pass because both predicted boxes remain inside the photo.
+
 ## Earlier two-scale comparison
 
 The ShoePlan export has overlapping shoe IDs across its original splits. Excluding IDs present in training or validation left 38 test photos from 21 shoe groups. The export and source-crop rows represent the same test shoes. These photos were reused to compare changes on the same inputs.
