@@ -7,6 +7,8 @@ export const OUTSOLE_OUTPUT_SIZE = 300 * ROW_WIDTH;
 
 const MINIMUM_SCORE = 0.30;
 const MINIMUM_CLASS_MARGIN = 0.1;
+const MINIMUM_END_SPILL = 0.003;
+const MINIMUM_CLIPPING_VIEW_OVERLAP = 0.7;
 
 type Box = { left: number; top: number; right: number; bottom: number };
 type WearDetection = {
@@ -17,6 +19,7 @@ type WearDetection = {
   box: Box;
   maxSpill: number;
   endsInFrame: boolean;
+  endSpill: number;
 };
 const unknown: FootAnalysisResult = { className: "unknown", confidence: null };
 
@@ -59,6 +62,9 @@ function scoreOutsoleView(
   const right = x2 - bounds.left;
   const bottom = y2 - bounds.top;
   const margin = Math.min(left, top, bounds.width - right, bounds.height - bottom);
+  const vertical = y2 - y1 >= x2 - x1;
+  const endSpill = vertical ? Math.max(-top, bottom - bounds.height, 0) / bounds.height
+    : Math.max(-left, right - bounds.width, 0) / bounds.width;
   return {
     className: CLASSES[classId],
     score,
@@ -66,9 +72,8 @@ function scoreOutsoleView(
     hasMargin: margin >= 4,
     box: { left: left / bounds.width, top: top / bounds.height, right: right / bounds.width, bottom: bottom / bounds.height },
     maxSpill: Math.max(0, -margin) / Math.max(bounds.width, bounds.height),
-    endsInFrame: y2 - y1 >= x2 - x1
-      ? top >= 0 && bottom <= bounds.height
-      : left >= 0 && right <= bounds.width,
+    endsInFrame: endSpill === 0,
+    endSpill,
   };
 }
 
@@ -83,6 +88,19 @@ function intersection(a: Box, b: Box) {
     right: Math.min(a.right, b.right),
     bottom: Math.min(a.bottom, b.bottom),
   });
+}
+
+function hasClippedOutsoleEnd(full: WearDetection | null, scaled: WearDetection | null): boolean {
+  if (!full || !scaled || full.className !== scaled.className ||
+      Math.max(full.endSpill, scaled.endSpill) < MINIMUM_END_SPILL) {
+    return false;
+  }
+  // Both boxes are in photo coordinates. A well-framed prediction at one
+  // scale cannot override a clipped end on the same outsole at the other.
+  // Allow slight box drift along the long axis when switching scales.
+  const overlap = intersection(full.box, scaled.box);
+  const union = area(full.box) + area(scaled.box) - overlap;
+  return union > 0 && overlap >= MINIMUM_CLIPPING_VIEW_OVERLAP * union;
 }
 
 function supportsCloseUpNoWear(detection: WearDetection | null): detection is WearDetection {
@@ -108,6 +126,8 @@ export function classifyOutsoleViews(
 ): FootAnalysisResult {
   const full = scoreOutsoleView(fullOutput, image.bounds);
   const scaled = scoreOutsoleView(scaledOutput, smaller.bounds);
+  if (hasClippedOutsoleEnd(full, scaled)) return unknown;
+
   const candidates = [full, scaled].filter((view): view is WearDetection => view !== null && view.hasMargin)
     .sort((a, b) => b.score - a.score);
 

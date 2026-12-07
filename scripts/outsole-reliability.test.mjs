@@ -123,3 +123,38 @@ test("invalid model payloads are service errors rather than retake decisions", a
   await assert.rejects(analyzeViews(output([225, 65, 531, 711, NaN, 3])), /Invalid/);
   await assert.rejects(analyzeViews(output([225, 65, 531, 711, 0.92, 4])), /Invalid/);
 });
+
+test("a second-scale box inside the photo cannot override a clipped end on the same outsole", async () => {
+  const clippedTop = output([225, -5, 530, 711, 0.8, 3]);
+  const visibleScale = output([230, 90, 527, 674, 0.7, 3]);
+  assert.deepEqual(await analyzeViews(output(), visibleScale), { className: "outside", confidence: 0.7 });
+  assert.deepEqual(await analyzeViews(clippedTop, visibleScale), { className: "unknown", confidence: null });
+
+  const clippedBottom = output([225, 65, 530, 775, 0.8, 3]);
+  assert.deepEqual(await analyzeViews(clippedBottom, visibleScale), { className: "unknown", confidence: null });
+});
+
+test("tiny long-end drift does not cause an otherwise usable photo to be rejected", async () => {
+  const roundedBox = output([225, -1, 530, 711, 0.8, 3]);
+  const complete = output([230, 90, 527, 674, 0.7, 3]);
+  assert.deepEqual(await analyzeViews(roundedBox, complete), { className: "outside", confidence: 0.7 });
+});
+
+test("side overhang and a different outsole cannot veto a complete detection", async () => {
+  const inFrame = output([160, 100, 373, 666, 0.7, 3]);
+  const sideOverhang = output([97, 60, 367, 712, 0.8, 3]);
+  const anotherSole = output([401, -5, 660, 711, 0.8, 3]);
+  assert.deepEqual(await analyzeViews(sideOverhang, inFrame), { className: "outside", confidence: 0.7 });
+  assert.deepEqual(await analyzeViews(anotherSole, inFrame), { className: "outside", confidence: 0.7 });
+});
+
+test("clipping is checked at the long ends of a horizontal outsole", async () => {
+  const horizontal = {
+    ...image,
+    bounds: { left: 0, top: 100, width: 768, height: 568 },
+  };
+  const complete = output([90, 231, 674, 480, 0.7, 3]);
+  const clipped = output([-8, 222, 711, 490, 0.8, 3]);
+  assert.deepEqual(await analyzePreparedOutsole(horizontal, async (view) =>
+    view === horizontal ? clipped : complete), { className: "unknown", confidence: null });
+});
