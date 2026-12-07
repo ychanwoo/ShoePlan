@@ -63,6 +63,41 @@ There are 17 complete pairs in each representation. All complete pairs share a g
 
 A uniform 180° rotation hurts overall accuracy on both representations and doubles the number of accepted edge crops in this comparison. Use the baseline to evaluate any orientation correction or side-detection candidate before changing app behavior.
 
+## Conditional orientation experiment
+
+The experiment checks whether a photo shows an isolated sole against a reasonably uniform background. A connected silhouette must fit inside the frame and have an elongated shape with a narrower waist. The top and bottom widths must give the same toe-versus-heel decision at both foreground thresholds. The candidate rotates a photo by 180° only when both thresholds identify the toe at the bottom. The experiment uses the same ONNX weights, preprocessing and wear decision as the baseline.
+
+For this experiment, visually mark the existing images `toeUp`, `toeDown`, `sideways` or `uncertain` in a separate JSON object keyed by the evaluator's shoe-side name (for example, `"inside01_L": "toeUp"`). These labels describe the photographed orientation only. The wear labels still come from the YOLO export. Use a separate orientation manifest per input representation if orientations differ. Review the validation split for tuning and keep final evaluation shoes separate. Store the manifests and JSON reports locally outside Git.
+
+```sh
+node scripts/evaluate-outsole.mjs --yolo "$DATASET_DIR" \
+  --conditional-orientation --orientation-labels "$TEST_LABELS" > /tmp/orientation-export.json
+node scripts/evaluate-outsole.mjs --yolo "$DATASET_DIR" --crops "$CROPS_DIR" \
+  --conditional-orientation --orientation-labels "$TEST_LABELS" \
+  --include-truncated --include-edge-crops > /tmp/orientation-crops.json
+node scripts/evaluate-outsole.mjs --conditional-orientation > /tmp/orientation-smoke.json
+```
+
+The test includes 38 photos from 21 shoe groups. The visual review identified 33 toe-up photos, four toe-down photos and one sideways photo in each representation. For each of the 37 vertical photos, the comparison uses the original and a lossless 180° variant so that every shoe-side appears once in each physical orientation. The sideways photo and its rotated counterpart are reported separately. Each invalid image also appears in both directions.
+
+| Measure | Baseline | Conditional candidate |
+| --- | ---: | ---: |
+| Upright YOLO export, correct wear label | 22/37 | 22/37 |
+| Upside-down YOLO export, correct wear label | 18/37 | 18/37 |
+| Upright source crops, correct wear label | 17/37 | 17/37 |
+| Upside-down source crops, correct wear label | 14/37 | 14/37 |
+| Upright source crops sent to retake | 12/37 | 12/37 |
+| Upside-down source crops sent to retake | 14/37 | 14/37 |
+| Accepted with about half the sole removed | 0/26 | 0/26 |
+| Accepted with one fifth removed at either end | 12/52 | 12/52 |
+| Accepted blank or catalog side-view cases | 2/20 | 2/20 |
+
+The 12 accepted edge crops comprise 4/26 original cases and 8/26 rotated cases. On upright source crops the class results were 2/10 과회내, 3/7 과회외, 7/10 판별 불가, and 5/10 마모 없음. The upside-down results were 2/10, 3/7, 8/10, and 1/10 respectively. In both pipelines, the source crops had two 과회내 → 과회외 errors upright and one upside down, with no 과회외 → 과회내 errors.
+
+For eight warm two-photo requests per representation on the local CPU, the median changed from 374 to 383 ms on source crops and from 697 to about 750 ms on the YOLO export. The two evaluations ran concurrently, so these are local timing observations. The candidate did not perform a rotation in these requests.
+
+The candidate abstained on all test photos and variants. The candidate also abstained on all 62 YOLO export views and 60 crop views from the separate validation split. The shape rules work on the controlled silhouette fixture, but busy backgrounds, a second shoe at the edge, and tightly framed soles leave too little reliable foreground to use this candidate. Keep the current pipeline. The paired upright and upside-down results show what a reliable direction cue could recover on these shoes. Evaluate a direction cue that can locate the toe and heel on cluttered or tightly framed soles before changing the wear model or enabling a production correction.
+
 ## Earlier two-scale comparison
 
 The ShoePlan export has overlapping shoe IDs across its original splits. Excluding IDs present in training or validation left 38 test photos from 21 shoe groups. The export and source-crop rows represent the same test shoes. These photos were reused to compare changes on the same inputs.

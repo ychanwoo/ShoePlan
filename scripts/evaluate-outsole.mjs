@@ -5,9 +5,11 @@ import { createRequire } from "node:module";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
+import { performance } from "node:perf_hooks";
 import sharp from "sharp";
 import ts from "typescript";
 import { compareRotation, rotateOutsolePhoto, summarizeSwappedSlots } from "./outsole-orientation.mjs";
+import { correctOutsoleOrientation, detectOutsoleOrientation } from "./outsole-conditional-orientation.mjs";
 
 const repo = fileURLToPath(new URL("..", import.meta.url));
 const require = createRequire(import.meta.url);
@@ -199,22 +201,46 @@ const { values } = parseArgs({
     split: { type: "string", default: "test" }, baseline: { type: "string", default: "766184e" },
     "model-server": { type: "string" }, "include-truncated": { type: "boolean" }, "include-edge-crops": { type: "boolean" },
     orientation: { type: "boolean" },
+    "conditional-orientation": { type: "boolean" },
+    "orientation-labels": { type: "string" },
   },
 });
 if (!["tuning", "test"].includes(values.split) || (values.dataset && values.yolo) ||
     (values.crops && !values.yolo)) throw Error("Choose one dataset and a tuning or test split");
 if (values.orientation && !values.yolo) throw Error("--orientation requires a ShoePlan YOLO export with left/right filenames");
+const conditional = values["conditional-orientation"];
+const orientationLabelsFile = values["orientation-labels"];
+if (conditional && (values.dataset || (values.yolo && !orientationLabelsFile) || values["model-server"])) {
+  throw Error("Conditional orientation uses local inference and requires orientation labels for a YOLO export");
+}
+if (orientationLabelsFile && (!conditional || !values.yolo)) throw Error("Orientation labels require a conditional YOLO evaluation");
+const orientationLabels = orientationLabelsFile ? JSON.parse(readFileSync(orientationLabelsFile, "utf8")) : {};
 const dataset = values.dataset ? loadDataset(values.dataset, values.split)
   : values.yolo ? loadYoloDataset(values.yolo, values.split, values.crops) : await smokeDataset();
+if (conditional && values.yolo) {
+  for (const { name } of dataset) {
+    if (!["toeUp", "toeDown", "sideways", "uncertain"].includes(orientationLabels[name])) {
+      throw Error(`Missing or invalid visual orientation label for ${name}`);
+    }
+  }
+}
 if (values["include-truncated"]) dataset.push(...await truncatedPhotos(dataset, false));
 if (values["include-edge-crops"]) dataset.push(...await truncatedPhotos(dataset, true));
 process.chdir(repo);
-const old = loadModule("outsoleModel", new Map(), values.baseline).analyzeOutsoleImage;
+const old = conditional ? null : loadModule("outsoleModel", new Map(), values.baseline).analyzeOutsoleImage;
 const cache = new Map();
 const { prepareOutsoleImage, prepareSmallerOutsoleView } = loadModule("outsoleInput", cache);
 const { detectOutsole } = loadModule("outsoleModel", cache);
 const { analyzePreparedOutsole, classifyOutsoleViews } = loadModule("outsoleDecision", cache);
 const rows = [];
+const noResult = { className: "unknown", confidence: null };
+const inferView = (view) => detectOutsole(view.pixels);
+
+async function analyzePhoto(image) {
+  const prepared = await prepareOutsoleImage(image);
+  return prepared ? analyzePreparedOutsole(prepared, inferView) : noResult;
+}
+
 const modelServer = values["model-server"] && new URL(values["model-server"]);
 if (modelServer && !["127.0.0.1", "localhost", "[::1]"].includes(modelServer.hostname)) {
   throw Error("Evaluation images may only be sent to a local model server");
@@ -235,7 +261,7 @@ let beforeRemoteDisagreements = 0;
 let remoteDisagreements = 0;
 let remoteInferenceCount = 0;
 for (const { name, group, side, expected, image, invalidCase } of dataset) {
-  const before = await old(image).catch(() => ({ className: "error", confidence: null }));
+  const before = conditional ? null : await old(image).catch(() => ({ className: "error", confidence: null }));
   const prepared = await prepareOutsoleImage(image);
   let singleScale = { className: "unknown", confidence: null, topClass: null, rejectedBy: "photo-quality" };
   const after = prepared ? await analyzePreparedOutsole(prepared, async (view) => {
@@ -244,13 +270,21 @@ for (const { name, group, side, expected, image, invalidCase } of dataset) {
     return output;
   }) : { className: "unknown", confidence: null };
   const row = { name, expected, before, singleScale, after };
-  if (values.orientation) {
-    const rotated = await prepareOutsoleImage(await rotateOutsolePhoto(image));
-    row.rotated = rotated
-      ? await analyzePreparedOutsole(rotated, (view) => detectOutsole(view.pixels))
-      : { className: "unknown", confidence: null };
+  if (values.orientation || conditional) {
+    const rotatedPhoto = await rotateOutsolePhoto(image);
+    row.rotated = await analyzePhoto(rotatedPhoto);
     if (group && wearClasses.includes(expected)) Object.assign(row, { group, side });
     if (invalidCase) row.invalidCase = invalidCase;
+    if (conditional) {
+      const originalDecision = await detectOutsoleOrientation(image);
+      const rotatedDecision = await detectOutsoleOrientation(rotatedPhoto);
+      row.originalDecision = originalDecision;
+      row.rotatedDecision = rotatedDecision;
+      row.visualOrientation = group ? orientationLabels[name] : null;
+      row.conditionalOriginal = originalDecision === "toeDown" ? row.rotated : after;
+      row.conditionalRotated = rotatedDecision === "toeDown"
+        ? await analyzePhoto(await rotateOutsolePhoto(rotatedPhoto)) : row.rotated;
+    }
   }
   if (modelServer) {
     const form = new FormData();
@@ -279,8 +313,66 @@ if (!rows.length) throw Error("No test photos");
 const modelSha256 = () => createHash("sha256")
   .update(readFileSync(process.env.SHOEPLAN_ONNX_MODEL_PATH ?? resolve(repo, "models", "best.onnx")))
   .digest("hex");
+async function measurePairTimes() {
+  const groups = new Map();
+  for (const photo of dataset) {
+    if (!photo.group) continue;
+    const group = groups.get(photo.group) ?? [];
+    group.push(photo);
+    groups.set(photo.group, group);
+  }
+  const pairs = [...groups.values()].filter((pair) => pair.length === 2 && pair[0].side !== pair[1].side).slice(0, 8);
+  const baseline = [];
+  const candidate = [];
+  for (const [index, pair] of pairs.entries()) {
+    const images = [pair[0].image, await rotateOutsolePhoto(pair[1].image)];
+    for (const fix of index % 2 ? [true, false] : [false, true]) {
+      const start = performance.now();
+      const prepared = await Promise.all(images.map(async (image) =>
+        prepareOutsoleImage(fix ? await correctOutsoleOrientation(image) : image)));
+      if (prepared.every(Boolean)) {
+        await Promise.all(prepared.map((view) => analyzePreparedOutsole(view, inferView)));
+      }
+      (fix ? candidate : baseline).push(Math.round(performance.now() - start));
+    }
+  }
+  return { baselineMs: baseline, candidateMs: candidate };
+}
+
+function summarizeConditional() {
+  const scenarios = { upright: [], upsideDown: [], other: [], unsuitable: [] };
+  for (const row of rows) {
+    const original = { ...row, baseline: row.after, candidate: row.conditionalOriginal, corrected: row.originalDecision === "toeDown" };
+    const rotated = { ...row, baseline: row.rotated, candidate: row.conditionalRotated, corrected: row.rotatedDecision === "toeDown" };
+    if (row.expected === "unknown") scenarios.unsuitable.push(original, rotated);
+    else if (row.visualOrientation === "toeUp") {
+      scenarios.upright.push(original);
+      scenarios.upsideDown.push(rotated);
+    } else if (row.visualOrientation === "toeDown") {
+      scenarios.upsideDown.push(original);
+      scenarios.upright.push(rotated);
+    } else scenarios.other.push(original, rotated);
+  }
+  return Object.fromEntries(Object.entries(scenarios).map(([name, samples]) => [name, {
+    corrections: samples.filter((row) => row.corrected).length,
+    baseline: summarize(samples, "baseline"),
+    candidate: summarize(samples, "candidate"),
+    baselineInvalid: summarizeInvalidCases(samples, "baseline"),
+    candidateInvalid: summarizeInvalidCases(samples, "candidate"),
+    newInvalidAcceptances: samples.filter((row) => row.expected === "unknown" &&
+      row.baseline.className === "unknown" && wearClasses.includes(row.candidate.className)).length,
+  }]));
+}
+
 console.log(JSON.stringify({
-  rows, before: summarize(rows, "before"), singleScale: summarize(rows, "singleScale"), after: summarize(rows, "after"),
+  rows, ...(!conditional && { before: summarize(rows, "before") }), singleScale: summarize(rows, "singleScale"), after: summarize(rows, "after"),
+  ...(conditional && { conditionalOrientation: {
+    modelSha256: modelSha256(),
+    split: values.split,
+    representation: values.crops ? "sourceCrops" : values.yolo ? "yoloExport" : "smoke",
+    scenarios: summarizeConditional(),
+    pairTiming: await measurePairTimes(),
+  } }),
   ...(values.orientation && { orientation: {
     modelSha256: modelSha256(),
     split: values.split,
