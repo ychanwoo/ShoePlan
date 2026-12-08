@@ -272,6 +272,57 @@ The shortlist contains 55 distinct shoe groups. The 15 hard examples include one
 
 Use the shortlist to target sampling in the next retraining comparison while retaining the broader clean training split for coverage. Keep the existing evaluation groups sealed and compare the effect of changing sample selection with the model architecture, input settings and decision rules fixed.
 
+## Targeted retraining with the reviewed wear examples
+
+Prepare a new local experiment from the previous group-disjoint dataset, the reviewed inventory, and the final 55-example selection. Verify that each shortlisted photo still has the original annotation and class. Use one reviewed export variant per selected side and give each of the 15 hard cases an additional training entry. Hold back all five shoe groups flagged for provenance review, including their other side. Keep all other eligible shoe sides and match the previous run's total of 704 training entries. Keep all 29 validation images and labels byte-for-byte.
+
+| Training entries | Previous sample | Targeted sample |
+| --- | ---: | ---: |
+| 과회내 | 204 | 199 |
+| 과회외 | 156 | 159 |
+| 판별 불가 | 162 | 164 |
+| 마모 없음 | 182 | 182 |
+
+The targeted dataset has 272 shoe groups and 542 shoe sides. Counts include repeated entries. The selection, holdback, and per-class sampling all changed together. Keep the exported checkpoint, source photos, manifests, and per-image predictions outside Git.
+
+```sh
+python scripts/prepare-targeted-outsole-training.py \
+  --baseline "$PREVIOUS_EXPERIMENT/dataset" --export "$YOLO_EXPORT" \
+  --inventory "$INVENTORY" --selection "$FINAL_SELECTION" --output "$EXPERIMENT/dataset"
+python scripts/train-outsole-candidate.py \
+  --data "$EXPERIMENT/dataset/data.yaml" --checkpoint "$DATA_ROOT/best-v4.pt" \
+  --output "$EXPERIMENT/candidate"
+node scripts/compare-outsole-weights.mjs \
+  --baseline models/best.onnx --candidate "$EXPERIMENT/candidate/candidate.onnx" \
+  --yolo "$YOLO_EXPORT" --crops "$DATA_ROOT/data_crop" \
+  --extra "$PREVIOUS_EXPERIMENT/dataset/extra-crops.json" --output "$EXPERIMENT/comparison"
+```
+
+Use the same four-epoch head fine-tuning recipe at 384 px, seed 42, and batch size 12. Export at 768 px. Compare the ONNX files with the current two-scale preprocessing and decision code, including the current completeness checks. Report the original crops and YOLO exports separately because they often represent the same shoe sides. The regression set was already used for diagnosis. Treat the six additional source crops as supplementary because prior exposure through the starting checkpoint is unknown.
+
+| Matched test measure | Current model | Targeted candidate |
+| --- | ---: | ---: |
+| Source crops, 과회내 correct | 2/10 | 2/10 |
+| Source crops, 과회외 correct | 4/8 | 5/8 |
+| Source crops, 판별 불가 correct | 7/10 | 7/10 |
+| Source crops, 마모 없음 correct | 5/10 | 0/10 |
+| Source crops, correct overall | 18/38 | 14/38 |
+| Source crops, valid photos asked to retake | 12/38 | 18/38 |
+| Synthetic edge crops accepted | 0/26 | 6/26 |
+| Heavily truncated crops accepted | 0/13 | 0/13 |
+| Blank and catalog photos accepted | 0/10 | 0/10 |
+| YOLO exports, correct overall | 22/38 | 14/38 |
+| YOLO exports, valid photos asked to retake | 3/38 | 15/38 |
+| Supplementary crops, correct | 2/6 | 2/6 |
+
+On the YOLO exports, correct predictions changed from 1/10 to 2/10 for 과회내, from 6/8 to 5/8 for 과회외, remained 7/10 for 판별 불가, and fell from 8/10 to 0/10 for 마모 없음. On the original and upright inward-wear crops, the same two photos were correctly classified and the same two were mislabeled as outward wear. Across the five newly rejected no-wear source crops, no wear still had the highest detection score at both scales. The candidate predicted a toe or heel beyond the photo in at least one view on all five. The current model's boxes kept both ends inside the photo in both views and qualified for the close-up no-wear rule.
+
+The earlier untargeted checkpoint, replayed through the same current decision code, scored 16/38 on the source crops, requested 17/38 retakes, and accepted 8/26 edge crops and 1/13 heavily truncated crops. The targeted sample recovered one inward-wear result and reduced invalid passes compared with that checkpoint, with a further loss in no-wear recall. On the validation crop replay used for diagnostics, the targeted candidate scored 12/30 versus 14/30, requested 14/30 retakes versus 8/30, and accepted 6/20 edge crops versus 5/20 for the current model.
+
+On the source crops, both models confused inward wear with outward wear twice and never made the reverse error. Both classified three inward-wear photos as indeterminate. Outward-wear photos labeled indeterminate decreased from one to zero. Median local CPU time across eight matched two-photo pairs was 627 ms for the current model and 712 ms for the targeted candidate on source crops, and 705 ms versus 776 ms on YOLO exports. Separate diagnostics ran concurrently on the same computer, so these measurements describe the run and cannot establish a latency change.
+
+Keep the current model. Further work should measure toe and heel localization separately from wear classification so that improving one metric does not hide a regression in the other. Keep the edge-crop and no-wear results as regression gates. Use fresh shoe groups for a deployment decision when they are available.
+
 ## Earlier two-scale comparison
 
 The ShoePlan export has overlapping shoe IDs across its original splits. Excluding IDs present in training or validation left 38 test photos from 21 shoe groups. The export and source-crop rows represent the same test shoes. These photos were reused to compare changes on the same inputs.
