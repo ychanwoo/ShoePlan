@@ -1,5 +1,5 @@
 import type { FootAnalysisResult } from "@/lib/outsoleAnalysis";
-import { OUTSOLE_INPUT_SIZE, prepareSmallerOutsoleView, type PreparedOutsoleImage } from "@/lib/outsoleInput";
+import { OUTSOLE_EDGE_HEIGHT, OUTSOLE_EDGE_WIDTH, OUTSOLE_INPUT_SIZE, prepareSmallerOutsoleView, type PreparedOutsoleImage } from "@/lib/outsoleInput";
 
 const CLASSES = ["inside", "insufficient", "neutral", "outside"] as const;
 const ROW_WIDTH = 6;
@@ -103,6 +103,63 @@ function hasClippedOutsoleEnd(full: WearDetection | null, scaled: WearDetection 
   return union > 0 && overlap >= MINIMUM_CLIPPING_VIEW_OVERLAP * union;
 }
 
+function hasOutsolePixelsAtEdge(image: PreparedOutsoleImage, full: WearDetection, scaled: WearDetection) {
+  if (!image.edgePixels || full.className !== scaled.className || !full.endsInFrame || !scaled.endsInFrame) return false;
+  const pixels = image.edgePixels;
+  const overlap = intersection(full.box, scaled.box);
+  const union = area(full.box) + area(scaled.box) - overlap;
+  if (overlap < MINIMUM_CLIPPING_VIEW_OVERLAP * union) return false;
+
+  const box = (full.score >= scaled.score ? full : scaled).box;
+  const { width, height } = image.bounds;
+  const vertical = (box.bottom - box.top) * height >= (box.right - box.left) * width;
+  const across = vertical ? OUTSOLE_EDGE_WIDTH : OUTSOLE_EDGE_HEIGHT;
+  const length = vertical ? OUTSOLE_EDGE_HEIGHT : OUTSOLE_EDGE_WIDTH;
+  const left = (vertical ? box.left : box.top) * across;
+  const right = (vertical ? box.right : box.bottom) * across;
+  const span = right - left;
+  if (left - span * 0.1 < 0 || right + span * 0.1 >= across) return false;
+
+  const depth = Math.max(2, Math.round(length * 0.02));
+  function crossesEdge(atEnd: boolean) {
+    // One scale may leave a slightly larger gap for the same sole.
+    const distance = (view: WearDetection) => atEnd
+      ? 1 - (vertical ? view.box.bottom : view.box.right)
+      : vertical ? view.box.top : view.box.left;
+    if (Math.min(distance(full), distance(scaled)) > 0.015) return false;
+
+    const index = (acrossPixel: number, offset: number) => {
+      const x = Math.min(across - 1, Math.round(acrossPixel));
+      const y = atEnd ? length - 1 - offset : offset;
+      return (vertical ? y * OUTSOLE_EDGE_WIDTH + x : x * OUTSOLE_EDGE_WIDTH + y) * 3;
+    };
+    const difference = (a: number, b: number) => Math.hypot(
+      pixels[a] - pixels[b], pixels[a + 1] - pixels[b + 1], pixels[a + 2] - pixels[b + 2],
+    );
+    const flankLeft = index(left - span * 0.1, 0);
+    const flankRight = index(right + span * 0.1, 0);
+    // A flat white margin can be artificial padding from an earlier resize.
+    // Its contrast cannot establish that the outsole reaches the camera frame.
+    const hasWhiteBand = (x: number) => [0, depth, Math.floor(length / 2)].every((offset) => {
+      const i = index(x, offset);
+      return Math.min(pixels[i], pixels[i + 1], pixels[i + 2]) >= 248;
+    });
+    if (hasWhiteBand(left - span * 0.1) || hasWhiteBand(right + span * 0.1)) return false;
+
+    let continuations = 0;
+    // A broad, contrasting strip that continues to the last row suggests a cut.
+    for (let sample = 0; sample < 15; sample++) {
+      const acrossPixel = left + span * (0.08 + sample * 0.84 / 14);
+      const edge = index(acrossPixel, 0);
+      if (difference(edge, index(acrossPixel, depth)) < 22 &&
+          difference(edge, flankLeft) > 22 && difference(edge, flankRight) > 22) continuations++;
+    }
+    return continuations >= 8;
+  }
+
+  return crossesEdge(false) || crossesEdge(true);
+}
+
 function supportsCloseUpNoWear(detection: WearDetection | null): detection is WearDetection {
   return detection !== null && detection.className === "insufficient" &&
     detection.aspectRatio >= 1.9 && detection.endsInFrame && detection.maxSpill <= 0.02 &&
@@ -126,7 +183,8 @@ export function classifyOutsoleViews(
 ): FootAnalysisResult {
   const full = scoreOutsoleView(fullOutput, image.bounds);
   const scaled = scoreOutsoleView(scaledOutput, smaller.bounds);
-  if (hasClippedOutsoleEnd(full, scaled)) return unknown;
+  if (hasClippedOutsoleEnd(full, scaled) ||
+      (full && scaled && hasOutsolePixelsAtEdge(image, full, scaled))) return unknown;
 
   const candidates = [full, scaled].filter((view): view is WearDetection => view !== null && view.hasMargin)
     .sort((a, b) => b.score - a.score);

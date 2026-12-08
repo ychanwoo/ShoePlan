@@ -205,6 +205,41 @@ All valid predictions and scores matched their prior values on both representati
 
 The API regression uses the real batch classifier and in-memory storage with a previous result. It verifies HTTP 422 with only the affected slot and no write. A separate local mobile Chrome run used real photos and the current ONNX model, showing the correct left- and right-side retake prompts, retaining the unaffected preview, and successfully saving after replacing only the clipped photo. Two edge crops still pass because both predicted boxes remain inside the photo.
 
+## Clipped ends with both detection boxes in frame
+
+Two edge crops still passed the preceding fix because both detections fit inside the photo. In the paired review, one crop lost the toe end and the other lost the heel end. The original versions showed both ends. The remaining defect was in photo completeness even though the detector supplied a wear result.
+
+The new check uses the original photo pixels after EXIF orientation, excluding model letterboxing. It runs only when the two qualified, in-frame detections agree on the wear class, overlap by at least 70% IoU in photo coordinates, and a detected end is within 1.5% of the photo edge. It requests a retake if at least eight of fifteen samples across the sole continue from the edge into the photo and contrast with both flanks. A flat white flank can be padding from a prior resize, so its contrast alone does not trigger a retake. The two inference calls per photo and model weights are unchanged.
+
+Initial settings were explored on the existing training-only shoe groups. The first pixel rule triggered four additional retakes in the YOLO regression export, including true no-wear photos. A white-padding check and a bound on the flank sample removed those regressions. Because these cases informed the final rule, the regression set shows replay behavior. The separately checked validation crops below were not used to choose the final rule.
+
+```sh
+node scripts/evaluate-outsole.mjs --yolo "$DATASET_DIR" --crops "$CROPS_DIR" \
+  --benchmark-weights --compare-clipping e4f6482 --include-truncated --include-edge-crops
+node scripts/evaluate-outsole.mjs --yolo "$DATASET_DIR" --benchmark-weights --compare-clipping e4f6482
+node scripts/evaluate-outsole.mjs --yolo "$DATASET_DIR" --crops "$CROPS_DIR" --split tuning \
+  --benchmark-weights --compare-clipping e4f6482 --include-truncated --include-edge-crops
+node scripts/evaluate-outsole.mjs --benchmark-weights --compare-clipping e4f6482
+```
+
+| Measure | Prior rule | Pixel completeness check |
+| --- | ---: | ---: |
+| Regression edge crops given a wear label | 2/26 | 0/26 |
+| Regression heavily truncated photos given a wear label | 0/13 | 0/13 |
+| Regression source-crop retakes | 12/38 | 12/38 |
+| Regression source-crop correct wear label | 18/38 | 18/38 |
+| Regression YOLO-export retakes | 3/38 | 3/38 |
+| Regression YOLO-export correct wear label | 22/38 | 22/38 |
+| Separate validation crop retakes | 8/30 | 8/30 |
+| Separate validation correct wear label | 14/30 | 14/30 |
+| Separate validation edge-crop false acceptance | 5/20 | 5/20 |
+| Separate validation heavily truncated false acceptance | 0/10 | 0/10 |
+| Blank photos or catalog side views given a wear label | 0/10 | 0/10 |
+
+Every labeled prediction and score was unchanged in these comparisons. On the regression source crops, the per-class correct counts remained 2/10 과회내, 4/8 과회외, 7/10 판별 불가, and 5/10 마모 없음. One validation sample has no source crop in the local dataset and was skipped by the existing evaluator. The median warm local CPU time on eight matched two-photo requests was 368 ms before and 349 ms after. This small measurement does not establish a speed gain.
+
+The batch route regression checks that a clipped upload with two in-frame boxes returns HTTP 422 for only the affected slot and makes no storage write. Local mobile Chrome also uploaded each of the two formerly accepted examples on a different side through the actual UI, with the unchanged model and an isolated storage fixture. The opposite preview and the previous result were retained, and replacing the clipped photo allowed analysis to save again.
+
 ## Earlier two-scale comparison
 
 The ShoePlan export has overlapping shoe IDs across its original splits. Excluding IDs present in training or validation left 38 test photos from 21 shoe groups. The export and source-crop rows represent the same test shoes. These photos were reused to compare changes on the same inputs.

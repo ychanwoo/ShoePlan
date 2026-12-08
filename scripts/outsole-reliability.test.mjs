@@ -158,3 +158,59 @@ test("clipping is checked at the long ends of a horizontal outsole", async () =>
   assert.deepEqual(await analyzePreparedOutsole(horizontal, async (view) =>
     view === horizontal ? clipped : complete), { className: "unknown", confidence: null });
 });
+
+function boundaryPixels({ crosses, horizontal = false }) {
+  const pixels = Buffer.alloc(input.OUTSOLE_EDGE_WIDTH * input.OUTSOLE_EDGE_HEIGHT * 3, 225);
+  for (let y = 0; y < input.OUTSOLE_EDGE_HEIGHT; y++) {
+    for (let x = 0; x < input.OUTSOLE_EDGE_WIDTH; x++) {
+      const axis = horizontal ? x : y;
+      const across = horizontal ? y : x;
+      const [left, right] = horizontal ? [36, 106] : [24, 68];
+      if (across >= left && across <= right && axis < 50 && (crosses || axis >= 3)) {
+        pixels.fill(70, (y * input.OUTSOLE_EDGE_WIDTH + x) * 3, (y * input.OUTSOLE_EDGE_WIDTH + x) * 3 + 3);
+      }
+    }
+  }
+  return pixels;
+}
+
+test("in-frame boxes can still show a well-supported cut at the photo boundary", async () => {
+  const source = { ...image, edgePixels: boundaryPixels({ crosses: true }) };
+  const full = output([242, 8, 518, 716, 0.84, 3]);
+  const smaller = output([250, 66, 511, 672, 0.83, 3]);
+  assert.deepEqual(await analyzeViews(full, smaller), { className: "outside", confidence: 0.84 });
+  assert.deepEqual(await analyzePreparedOutsole(source, async (view) => view === source ? full : smaller),
+    { className: "unknown", confidence: null });
+});
+
+test("a complete outsole near the edge retains its wear result", async () => {
+  const source = { ...image, edgePixels: boundaryPixels({ crosses: false }) };
+  const full = output([242, 8, 518, 716, 0.84, 3]);
+  const smaller = output([250, 66, 511, 672, 0.83, 3]);
+  assert.deepEqual(await analyzePreparedOutsole(source, async (view) => view === source ? full : smaller),
+    { className: "outside", confidence: 0.84 });
+});
+
+test("the pixel boundary check also follows a horizontal outsole's long axis", async () => {
+  const source = {
+    ...image,
+    edgePixels: boundaryPixels({ crosses: true, horizontal: true }),
+    bounds: { left: 0, top: 100, width: 768, height: 568 },
+  };
+  const full = output([8, 250, 715, 518, 0.84, 3]);
+  const smaller = output([66, 255, 670, 513, 0.83, 3]);
+  assert.deepEqual(await analyzePreparedOutsole(source, async (view) => view === source ? full : smaller),
+    { className: "unknown", confidence: null });
+});
+
+test("white padding is not sufficient contrast to request a retake", async () => {
+  const edgePixels = boundaryPixels({ crosses: true });
+  for (let i = 0; i < edgePixels.length; i++) {
+    if (edgePixels[i] === 225) edgePixels[i] = 255;
+  }
+  const source = { ...image, edgePixels };
+  const full = output([242, 8, 518, 716, 0.84, 3]);
+  const smaller = output([250, 66, 511, 672, 0.83, 3]);
+  assert.deepEqual(await analyzePreparedOutsole(source, async (view) => view === source ? full : smaller),
+    { className: "outside", confidence: 0.84 });
+});
