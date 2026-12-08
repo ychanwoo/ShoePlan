@@ -250,8 +250,11 @@ const { prepareOutsoleImage, prepareSmallerOutsoleView } = loadModule("outsoleIn
 const decision = loadModule("outsoleDecision", cache, undefined, diagnostic
   ? "\nexport { scoreOutsoleView, MINIMUM_SCORE, MINIMUM_CLASS_MARGIN };" : "");
 const { analyzePreparedOutsole, classifyOutsoleViews } = decision;
+const clippingCache = new Map();
 const clippingBaseline = clippingRevision
-  ? loadModule("outsoleDecision", new Map(), clippingRevision).classifyOutsoleViews : null;
+  ? loadModule("outsoleDecision", clippingCache, clippingRevision).classifyOutsoleViews : null;
+const prepareClippingBaseline = clippingRevision
+  ? loadModule("outsoleInput", clippingCache, clippingRevision).prepareOutsoleImage : null;
 const { detectOutsole } = loadModule("outsoleModel", cache);
 const rows = [];
 const noResult = { className: "unknown", confidence: null };
@@ -357,8 +360,9 @@ const modelSha256 = () => createHash("sha256")
   .digest("hex");
 async function analyzePairForTiming(images, alternative = false) {
   const start = performance.now();
+  const prepare = !alternative && prepareClippingBaseline ? prepareClippingBaseline : prepareOutsoleImage;
   const prepared = await Promise.all(images.map(async (image) =>
-    prepareOutsoleImage(conditional && alternative ? await correctOutsoleOrientation(image) : image)));
+    prepare(conditional && alternative ? await correctOutsoleOrientation(image) : image)));
   if (!prepared.every(Boolean)) return null;
   if (clippingBaseline) {
     const classify = alternative ? classifyOutsoleViews : clippingBaseline;
