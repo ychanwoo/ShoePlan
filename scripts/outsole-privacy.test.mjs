@@ -264,6 +264,42 @@ test("a clipped sole requests a one-side retake through the batch classifier wit
   }
 });
 
+test("edge pixels can request one-side retakes when both model boxes are inside the frame", async () => {
+  const f = fixture({ "runner-1": prior });
+  f.signIn("runner-1");
+  const edgeWidth = 90;
+  const edgeHeight = 144;
+  const edgePixels = Buffer.alloc(edgeWidth * edgeHeight * 3, 225);
+  for (let row = 0; row < 20; row++) {
+    edgePixels.fill(70, (row * edgeWidth + 25) * 3, (row * edgeWidth + 64) * 3);
+  }
+  const fakeInput = f.deps["@/lib/outsoleInput"];
+  const decision = load("lib/outsoleDecision", {
+    "@/lib/outsoleInput": { OUTSOLE_INPUT_SIZE: 768, OUTSOLE_EDGE_WIDTH: edgeWidth, OUTSOLE_EDGE_HEIGHT: edgeHeight },
+  });
+  const output = [221, 8, 547, 715, 0.8, 3, ...new Array(1794).fill(0)];
+  const { POST } = load("app/api/outsole/analyze/route", {
+    ...f.deps,
+    "@/lib/outsoleDecision": decision,
+    "@/lib/outsoleInput": {
+      ...fakeInput,
+      async prepareOutsoleImage(buffer) {
+        const prepared = await fakeInput.prepareOutsoleImage(buffer);
+        return { ...prepared, edgePixels: buffer.toString() === "clipped" ? edgePixels : undefined };
+      },
+    },
+    fetch: async () => Response.json([output, output, output, output]),
+  });
+  for (const [left, right, side] of [["clipped", "complete", "left"], ["complete", "clipped", "right"]]) {
+    const response = await POST(pairRequest(left, right));
+    assert.equal(response.status, 422);
+    assert.deepEqual(await response.json(), { retakeSides: [side] });
+    assert.equal(f.uploads.length, 0);
+    assert.equal(f.stored.length, 0);
+    assert.equal((await f.storage.readOutsoleResult("runner-1")).left.confidence, prior.left_confidence);
+  }
+});
+
 test("swapping the upload slots moves the corresponding result, stored photo, and retake side", async () => {
   const f = fixture();
   f.signIn("runner-1");

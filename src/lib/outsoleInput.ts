@@ -1,12 +1,15 @@
 import sharp from "sharp";
 
 export const OUTSOLE_INPUT_SIZE = 768;
+export const OUTSOLE_EDGE_WIDTH = 90;
+export const OUTSOLE_EDGE_HEIGHT = 144;
 export const OUTSOLE_INPUT_BYTES = OUTSOLE_INPUT_SIZE * OUTSOLE_INPUT_SIZE * 3;
 
 export interface PreparedOutsoleImage {
   pixels: Buffer;
   bounds: { left: number; top: number; width: number; height: number };
   contentType: string;
+  edgePixels?: Buffer;
 }
 
 const imageTypes: Record<string, string> = {
@@ -56,7 +59,10 @@ export async function prepareOutsoleImage(buffer: Buffer): Promise<PreparedOutso
       data.copy(pixels, ((top + row) * OUTSOLE_INPUT_SIZE + left) * 3, row * rowBytes, (row + 1) * rowBytes);
     }
 
-    return { pixels, bounds: { left, top, width: resizedWidth, height: resizedHeight }, contentType };
+    const edgePixels = await sharp(data, {
+      raw: { width: resizedWidth, height: resizedHeight, channels: 3 },
+    }).resize(OUTSOLE_EDGE_WIDTH, OUTSOLE_EDGE_HEIGHT, { fit: "fill" }).raw().toBuffer();
+    return { pixels, bounds: { left, top, width: resizedWidth, height: resizedHeight }, contentType, edgePixels };
   } catch {
     return null;
   }
