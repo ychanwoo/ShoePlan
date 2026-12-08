@@ -240,6 +240,38 @@ Every labeled prediction and score was unchanged in these comparisons. On the re
 
 The batch route regression checks that a clipped upload with two in-frame boxes returns HTTP 422 for only the affected slot and makes no storage write. Local mobile Chrome also uploaded each of the two formerly accepted examples on a different side through the actual UI, with the unchanged model and an isolated storage fixture. The opposite preview and the previous result were retained, and replacing the clipped photo allowed analysis to save again.
 
+## Training examples for confusable wear classes
+
+Use the existing training export and source crops to mine difficult wear examples before another training run. Reserve all validation and regression shoe groups, plus the extra crop groups from the prior comparison. Check the left and right photos and all export variants by shoe ID. Quarantine a training group if any of its image bytes match a reserved photo. In this run, a supplementary comparison of 548 training crops with 81 reserved crops using image similarity and flipped variants returned no candidate matches. It cannot rule out all alternate views of the same physical shoe.
+
+Run both current inference scales on one source crop per training shoe side. Keep the closest visual YOLO export variant and its existing box file for training, because the export hash alone does not identify an unaugmented image. Use a hard example when the current final label conflicts with the existing label, the scales lead with different classes, or the top-two scores are within 0.15. Retakes are tracked separately from wear confusions. Controls require a correct final class and agreement with the existing label at both scales, each with a score of at least 0.50. Select at most one sample per shoe in this shortlist.
+
+```sh
+python -m pip install Pillow
+PYTHONDONTWRITEBYTECODE=1 python scripts/prepare-outsole-wear-examples.py \
+  --yolo "$DATASET_DIR" --crops "$CROPS_DIR" \
+  --reserve "$SPLITS/regression.json" --reserve "$SPLITS/extra-crops.json" --output "$REVIEW_DIR"
+node scripts/evaluate-outsole.mjs --dataset "$REVIEW_DIR/training-probe.json" \
+  --benchmark-weights --trace-views > "$REVIEW_DIR/training-traces.json"
+python scripts/select-outsole-wear-examples.py --inventory "$REVIEW_DIR/inventory.json" \
+  --traces "$REVIEW_DIR/training-traces.json" --review "$REVIEW_DIR/review-holdback.json" \
+  --output "$REVIEW_DIR/selection.json"
+```
+
+For a first shortlist, omit `--review`. Review the source, crop and trace in a private workspace. Supply photo paths and their reasons as a JSON object when holding examples back. Include both sides of a shoe when the reason affects source identity. The source photo, per-image report, original YOLO label and private review file belong outside Git.
+
+| Existing class | Training shoe sides probed | Hard examples selected | Controls selected |
+| --- | ---: | ---: | ---: |
+| 과회내 | 51 | 4 | 10 |
+| 과회외 | 156 | 7 | 10 |
+| 판별 불가 | 159 | 4 | 10 |
+| 마모 없음 | 182 | 0 | 10 |
+| Total | 548 | 15 | 40 |
+
+The shortlist contains 55 distinct shoe groups. The 15 hard examples include one inward/outward swap, two directional/indeterminate swaps, two disagreements between the scales, and ten close top-two scores. The no-wear class contributes controls. Its 118 retake outputs remain separate from wear-confusion examples. Source provenance or apparent alternate IDs led to five groups being held back for review. The original wear labels and YOLO boxes were preserved.
+
+Use the shortlist to target sampling in the next retraining comparison while retaining the broader clean training split for coverage. Keep the existing evaluation groups sealed and compare the effect of changing sample selection with the model architecture, input settings and decision rules fixed.
+
 ## Earlier two-scale comparison
 
 The ShoePlan export has overlapping shoe IDs across its original splits. Excluding IDs present in training or validation left 38 test photos from 21 shoe groups. The export and source-crop rows represent the same test shoes. These photos were reused to compare changes on the same inputs.

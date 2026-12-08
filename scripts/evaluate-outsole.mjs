@@ -205,6 +205,7 @@ const { values } = parseArgs({
     "conditional-orientation": { type: "boolean" },
     "orientation-labels": { type: "string" },
     "trace-inside": { type: "boolean" },
+    "trace-views": { type: "boolean" },
     "benchmark-weights": { type: "boolean" },
     "compare-clipping": { type: "string" },
   },
@@ -215,6 +216,10 @@ if (values.orientation && !values.yolo) throw Error("--orientation requires a Sh
 const conditional = values["conditional-orientation"];
 const orientationLabelsFile = values["orientation-labels"];
 const diagnostic = values["trace-inside"];
+const traceViews = values["trace-views"];
+if (traceViews && (!values.dataset || !values["benchmark-weights"])) {
+  throw Error("--trace-views requires a local dataset manifest and --benchmark-weights");
+}
 const weightsBenchmark = values["benchmark-weights"];
 const clippingRevision = values["compare-clipping"];
 if (clippingRevision && !weightsBenchmark) throw Error("Clipping comparison requires --benchmark-weights");
@@ -247,7 +252,7 @@ const old = conditional || diagnostic || weightsBenchmark ? null : loadModule("o
 const cache = new Map();
 const { prepareOutsoleImage, prepareSmallerOutsoleView } = loadModule("outsoleInput", cache);
 // Expose the original scorer only in the offline diagnostic runner.
-const decision = loadModule("outsoleDecision", cache, undefined, diagnostic
+const decision = loadModule("outsoleDecision", cache, undefined, (diagnostic || traceViews)
   ? "\nexport { scoreOutsoleView, MINIMUM_SCORE, MINIMUM_CLASS_MARGIN };" : "");
 const { analyzePreparedOutsole, classifyOutsoleViews } = decision;
 const clippingCache = new Map();
@@ -295,7 +300,7 @@ for (const { name, group, side, expected, image, invalidCase } of dataset) {
   const after = prepared ? await analyzePreparedOutsole(prepared, async (view) => {
     const output = await detectOutsole(view.pixels);
     if (view === prepared) singleScale = previousSingleScale(output, view.bounds);
-    if (diagnostic) traces[view === prepared ? "full" : "smaller"] = traceOutsoleView(output, view.bounds, decision);
+    if (diagnostic || traceViews) traces[view === prepared ? "full" : "smaller"] = traceOutsoleView(output, view.bounds, decision);
     if (clippingBaseline) clippingViews[view === prepared ? 0 : 1] = { view, output };
     return output;
   }) : { className: "unknown", confidence: null };
@@ -309,6 +314,8 @@ for (const { name, group, side, expected, image, invalidCase } of dataset) {
   if (diagnostic) {
     row.inputRotated = inputRotated;
     row.visualOrientation = orientationLabels[name];
+  }
+  if (diagnostic || traceViews) {
     row.trace = { ...traceOutsolePair(traces.full, traces.smaller, after, decision), ...traces };
     if (!prepared) {
       const metadata = await sharp(photo, { limitInputPixels: 32_000_000 }).metadata().catch(() => null);
