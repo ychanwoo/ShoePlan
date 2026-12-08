@@ -39,7 +39,7 @@ def read_images(export, split):
     return entries
 
 
-def prepare(export, crops, destination):
+def group_disjoint_export(export):
     if not re.search(r"^names:\s*\[\s*['\"]inside['\"]\s*,\s*['\"]insufficient['\"]\s*,\s*['\"]neutral['\"]\s*,\s*['\"]outside['\"]\s*\]",
                      (export / "data.yaml").read_text(), re.MULTILINE):
         raise ValueError("Unexpected label order")
@@ -57,6 +57,11 @@ def prepare(export, crops, destination):
             if image_splits.setdefault(digest, name) != name:
                 raise ValueError(f"Identical image bytes occur in multiple splits: {photo.name}")
 
+    return split, overlapping, seen
+
+
+def prepare(export, crops, destination):
+    split, overlapping, seen = group_disjoint_export(export)
     # Preserve coverage of unique shoes while increasing inward-wear representation.
     by_side = defaultdict(list)
     for row in split["train"]:
