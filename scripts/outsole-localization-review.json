@@ -1,0 +1,25 @@
+{
+  "uncertainOriginals": [
+    "inside38_L",
+    "insufficient02_L",
+    "insufficient02_R",
+    "insufficient03_R",
+    "insufficient04_R",
+    "neutral04_L",
+    "neutral04_R"
+  ],
+  "horizontalOriginals": ["outside02_L"],
+  "focus": [
+    { "name": "insufficient01_L", "visibleEnds": "both" },
+    { "name": "insufficient01_R", "visibleEnds": "both" },
+    { "name": "insufficient04_L", "visibleEnds": "both" },
+    { "name": "insufficient05_L", "visibleEnds": "both" },
+    { "name": "insufficient05_R", "visibleEnds": "both" },
+    { "name": "inside03_L (end 0.8 crop)", "visibleEnds": "heel" },
+    { "name": "insufficient02_L (end 0.8 crop)", "visibleEnds": "heel" },
+    { "name": "neutral03_L (start 0.8 crop)", "visibleEnds": "toe" },
+    { "name": "outside01_L (end 0.8 crop)", "visibleEnds": "heel" },
+    { "name": "outside03_L (end 0.8 crop)", "visibleEnds": "heel" },
+    { "name": "outside05_L (end 0.8 crop)", "visibleEnds": "heel" }
+  ]
+}
