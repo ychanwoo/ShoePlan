@@ -413,6 +413,46 @@ On the separate validation split of 30 photos from 16 shoe groups, the strict pr
 
 Among the 12 regression retakes, the strict check could not find flank references in seven cases and had no scored detection in five. Insets supplied reference points for those seven, with no new recovery. The extra scale supplied a usable detection for two additional originals, with no new correct result. The five no-wear retakes and six edge false passes from the retired targeted checkpoint were also unchanged under all profiles. None meets the criteria for a production change. Keep the current policy. An end-visibility signal that relies less on the same wear detector's box is the next distinct approach to evaluate.
 
+## Box-independent outsole end visibility
+
+Use the same production ONNX weights and existing source-crop splits. The offline OpenCV check takes only the image. It normalizes portrait and landscape photos, estimates the foreground silhouette from two central oval seeds and side-background samples, and compares the resulting masks. A cut needs a foreground strip that continues through a frame edge. A visible end needs a clear background gap followed by a sufficiently wide foreground. Disagreeing masks or weak evidence produce an uncertain result. The texture variant also requires fine image contrast near a proposed cut, to test whether it can distinguish a smooth shadow from tread.
+
+Replay two policies for each silhouette variant. A confirmed cut downgrades any wear result to a retake. An optional recovery returns a result only when both ends are visibly in frame and the existing wear scorer supplies a strong, elongated, minimally spilling detection with no scored class disagreement or positive clipping guard. The mask stage receives neither the detector's box nor its class. The replay applies the existing detector's predictions only when deciding whether to return a wear label.
+
+```sh
+for split in test tuning; do
+  SHOEPLAN_ONNX_MODEL_PATH="$PWD/models/best.onnx" node scripts/evaluate-outsole.mjs \
+    --yolo "$YOLO_EXPORT" --crops "$DATA_ROOT/data_crop" --split "$split" \
+    --benchmark-weights --trace-views --include-truncated --include-edge-crops \
+    --review-images "$REVIEW_DIR/$split-photos" > "$REVIEW_DIR/$split-current.json"
+  python scripts/evaluate-box-independent-outsole-visibility.py \
+    --report "$REVIEW_DIR/$split-current.json" --photos "$REVIEW_DIR/$split-photos" \
+    > "$REVIEW_DIR/$split-visibility.json"
+done
+python -m unittest discover -s scripts -p 'test_box_independent_outsole_visibility.py'
+```
+
+Create the local review directory before running these commands. The replay requires Python with NumPy and OpenCV. This run used NumPy 2.4.6 and OpenCV 5.1.0. Review photos and per-photo reports stay outside Git. The texture variant was developed after reviewing the silhouette errors, so its result is an exploratory replay on these data.
+
+| Source-crop regression measure | Current | Silhouette veto | Texture-confirmed veto |
+| --- | ---: | ---: | ---: |
+| Edge crops incorrectly accepted | 0/26 | 0/26 | 0/26 |
+| Severe crops incorrectly accepted | 0/13 | 0/13 | 0/13 |
+| Valid-photo retakes | 12/38 | 14/38 | 13/38 |
+| 과회내 correct | 2/10 | 2/10 | 2/10 |
+| 과회외 correct | 4/8 | 4/8 | 4/8 |
+| 판별 불가 correct | 7/10 | 6/10 | 7/10 |
+| 마모 없음 correct | 5/10 | 5/10 | 5/10 |
+| Overall correct | 18/38 | 17/38 | 18/38 |
+
+Recovery did not change either veto result on the regression split. The raw silhouette mistook a shadow below `neutral02_R` for a cut. The texture check preserved that correct result. Both variants changed `neutral04_L`, whose end visibility was previously marked uncertain, from outward wear to a retake. Another source crop with confirmed visible ends (`outside04_L`) was also flagged by both silhouettes and already received a retake. Among the 31 confirmed visible originals, the silhouette and texture variants flagged two and one respectively. Among the seven uncertain originals, both flagged three. Both methods labeled one severely truncated image as having visible ends; the independent check therefore cannot certify completeness on its own. The operating classifier still rejected all of those severe crops.
+
+On the separate validation split, both veto variants reduced edge false acceptance from 5/20 to 2/20 across two shoe groups. They also rejected one previously correct outward-wear result, `outside09_R`, where two shoes overlap near the image edge. Retakes went from 8/30 to 9/30 and correct results from 14/30 to 13/30. Enabling recovery brought retakes to 6/30 and correct results back to 14/30. It correctly recovered one no-wear result and added two wrong outward-wear results on no-wear photos. No-wear recall there went from 0/8 to 1/8 with recovery.
+
+On the 11 reviewed regression cases from the retired targeted checkpoint, both silhouettes remained uncertain on all five no-wear photos and detected five of the six cuts. The remaining crop, `inside03_L (end 0.8 crop)`, contains two overlapping outsoles, and neither segment produced a stable usable mask. Replaying the texture-confirmed veto on the retired checkpoint reduced its edge false passes from 6/26 to 1/26. This is a stress test on the same photos with different wear predictions.
+
+Keep the current production policy. The independent silhouette exposed genuine cuts that a wear detector could accept. It increased retakes on the current regression set, and enabling recovery added wrong labels on validation. Use the existing full-photo inward-wear errors to test classification separately.
+
 ## Earlier two-scale comparison
 
 The ShoePlan export has overlapping shoe IDs across its original splits. Excluding IDs present in training or validation left 38 test photos from 21 shoe groups. The export and source-crop rows represent the same test shoes. These photos were reused to compare changes on the same inputs.
