@@ -11,6 +11,7 @@ import ts from "typescript";
 import { compareRotation, rotateOutsolePhoto, summarizeSwappedSlots } from "./outsole-orientation.mjs";
 import { correctOutsoleOrientation, detectOutsoleOrientation } from "./outsole-conditional-orientation.mjs";
 import { traceOutsoleLocalization, traceOutsolePair, traceOutsoleView } from "./outsole-decision-trace.mjs";
+import { compareOutsoleCompleteness } from "./outsole-photo-completeness.mjs";
 
 const repo = fileURLToPath(new URL("..", import.meta.url));
 const require = createRequire(import.meta.url);
@@ -209,6 +210,7 @@ const { values } = parseArgs({
     "review-images": { type: "string" },
     "benchmark-weights": { type: "boolean" },
     "compare-clipping": { type: "string" },
+    "compare-completeness": { type: "boolean" },
   },
 });
 if (!["tuning", "test"].includes(values.split) || (values.dataset && values.yolo) ||
@@ -218,6 +220,8 @@ const conditional = values["conditional-orientation"];
 const orientationLabelsFile = values["orientation-labels"];
 const diagnostic = values["trace-inside"];
 const traceViews = values["trace-views"];
+const completeness = values["compare-completeness"];
+if (completeness && !traceViews) throw Error("--compare-completeness requires --trace-views");
 if (traceViews && (!(values.dataset || values.yolo) || !values["benchmark-weights"])) {
   throw Error("--trace-views requires a local dataset and --benchmark-weights");
 }
@@ -256,7 +260,8 @@ if (reviewDirectory) mkdirSync(reviewDirectory);
 process.chdir(repo);
 const old = conditional || diagnostic || weightsBenchmark ? null : loadModule("outsoleModel", new Map(), values.baseline).analyzeOutsoleImage;
 const cache = new Map();
-const { prepareOutsoleImage, prepareSmallerOutsoleView } = loadModule("outsoleInput", cache);
+const { prepareOutsoleImage, prepareSmallerOutsoleView, OUTSOLE_EDGE_WIDTH, OUTSOLE_EDGE_HEIGHT } =
+  loadModule("outsoleInput", cache);
 // Expose the original scorer only in the offline diagnostic runner.
 const decision = loadModule("outsoleDecision", cache, undefined, (diagnostic || traceViews)
   ? "\nexport { scoreOutsoleView, MINIMUM_SCORE, MINIMUM_CLASS_MARGIN, hasClippedOutsoleEnd, hasOutsolePixelsAtEdge, supportsCloseUpNoWear };" : "");
@@ -325,6 +330,24 @@ for (const { name, group, side, expected, image, invalidCase } of dataset) {
     row.trace = { ...traceOutsolePair(traces.full, traces.smaller, after, decision), ...traces };
     if (traceViews) {
       row.trace.localization = traceOutsoleLocalization(prepared, traces.full, traces.smaller, decision);
+    }
+    if (completeness) {
+      const trace = [traces.full, traces.smaller];
+      const grid = { width: OUTSOLE_EDGE_WIDTH, height: OUTSOLE_EDGE_HEIGHT };
+      const guards = row.trace.localization;
+      const strict = compareOutsoleCompleteness(prepared, trace, after, grid, guards);
+      const inset = compareOutsoleCompleteness(prepared, trace, after, grid, guards, true);
+      let extra = inset;
+      if (prepared && after.className === "unknown" && inset.recovery.className === "unknown" &&
+          !guards.spillsAtEnd && !guards.reachesPixelEdge) {
+        const view = await prepareSmallerOutsoleView(await prepareSmallerOutsoleView(prepared));
+        const traceExtra = traceOutsoleView(await detectOutsole(view.pixels), view.bounds, decision);
+        extra = {
+          ...compareOutsoleCompleteness(prepared, [...trace, traceExtra], after, grid, guards, true),
+          extraDetection: traceExtra.scoredView,
+        };
+      }
+      row.completeness = { strict, inset, extra };
     }
     if (!prepared) {
       const metadata = await sharp(photo, { limitInputPixels: 32_000_000 }).metadata().catch(() => null);
@@ -449,8 +472,22 @@ console.log(JSON.stringify({
   rows, ...(old && { before: summarize(rows, "before") }), singleScale: summarize(rows, "singleScale"), after: summarize(rows, "after"),
   ...(weightsBenchmark && { weightsBenchmark: {
     modelSha256: modelSha256(), invalidAcceptanceByCase: summarizeInvalidCases(rows, "after"),
-    pairMs: values.yolo && !clippingBaseline ? await measurePairTimes() : [],
+    pairMs: values.yolo && !clippingBaseline && !completeness ? await measurePairTimes() : [],
   } }),
+  ...(completeness && { completeness: Object.fromEntries([
+    ["strictRecovery", "strict", "recovery"], ["strictCombined", "strict", "combined"],
+    ["insetRecovery", "inset", "recovery"], ["insetCombined", "inset", "combined"],
+    ["extraScaleRecovery", "extra", "recovery"], ["extraScaleCombined", "extra", "combined"],
+  ].map(([mode, profile, action]) => {
+    const compared = rows.map((row) => ({ ...row, experimental: row.completeness[profile][action] }));
+    return [mode, {
+      summary: summarize(compared, "experimental"),
+      invalidByCase: summarizeInvalidCases(compared, "experimental"),
+      changed: compared.filter((row) => row.after.className !== row.experimental.className)
+        .map(({ name, expected, after, experimental, completeness }) =>
+          ({ name, expected, after, experimental, reason: completeness[profile].reason })),
+    }];
+  })) }),
   ...(clippingBaseline && { clipping: {
     baseline: summarize(rows, "clippingBaseline"),
     baselineInvalid: summarizeInvalidCases(rows, "clippingBaseline"),

@@ -378,6 +378,41 @@ The six cases need a retake regardless of the chosen wear class. Three were acce
 
 Wear classification is a separate remaining problem. The two checkpoints both reported outward wear for the full `inside03_L` and `inside05_L` photos. The winning scored box kept both ends in frame in both cases. They also labeled both full `inside01` sides indeterminate with in-frame boxes. Use these full-photo results when measuring classification changes. Keep the current weights in production, preserve the zero false passes on the 26 edge crops, and test photo completeness separately from wear recognition before changing any inference rules.
 
+## Offline photo completeness experiment
+
+Hold the current ONNX weights and production decision fixed. Compare offline rules on the same source photos and generated crops. The rules read RGB pixels from the original photo, excluding model padding. The detection box chooses which strip to inspect. The pixel check does not use the wear label. At each end, look for a narrow band of background followed by contrasting outsole pixels, or a contrasting strip that continues through the edge. If reference pixels or a clear transition are missing, leave the end uncertain.
+
+Replay three profiles. The strict profile samples the background just outside the box. The inset profile allows the sample strip to move inward across the shoe within a fixed bound when side margins are tight. The extra-scale profile makes one additional inference for eligible retakes using a view at about 72% of the original scale and applies the inset profile. In all three, recovering a retake requires evidence of background at both ends and an elongated detection with a score of at least 0.60. A scored wear disagreement or a positive clipping signal from the existing decision blocks recovery.
+
+Run each profile in recovery-only mode and with an independent edge veto. The veto can request a retake on an already accepted photo when contrasting tread continues through a frame edge near a predicted end. Keep these two policies separate in the report. A change in photo suitability cannot establish a correct wear label, so compare all four wear classes alongside retakes and false acceptance.
+
+```sh
+for split in test tuning; do
+  SHOEPLAN_ONNX_MODEL_PATH="$PWD/models/best.onnx" node scripts/evaluate-outsole.mjs \
+    --yolo "$YOLO_EXPORT" --crops "$DATA_ROOT/data_crop" --split "$split" \
+    --benchmark-weights --trace-views --compare-completeness \
+    --include-truncated --include-edge-crops > "$REVIEW_DIR/$split.json"
+done
+```
+
+Create the review directory before running the replay and keep the JSON reports outside Git. Use the source-crop regression set to check previously observed behavior. The validation shoe groups are disjoint from those cases. Neither replay estimates real-world performance on phone photos collected after the experiment.
+
+| Regression measure | Current | Strict profile | Inset profile | Extra-scale profile |
+| --- | ---: | ---: | ---: | ---: |
+| Edge crops incorrectly accepted | 0/26 | 0/26 | 0/26 | 0/26 |
+| Severe crops incorrectly accepted | 0/13 | 0/13 | 0/13 | 0/13 |
+| Valid-photo retakes | 12/38 | 12/38 | 12/38 | 12/38 |
+| 과회내 correct | 2/10 | 2/10 | 2/10 | 2/10 |
+| 과회외 correct | 4/8 | 4/8 | 4/8 | 4/8 |
+| 판별 불가 correct | 7/10 | 7/10 | 7/10 | 7/10 |
+| 마모 없음 correct | 5/10 | 5/10 | 5/10 | 5/10 |
+
+Recovery-only and combined modes produced the same classifications on both splits. All 77 regression decisions matched the current decision, including the score where a result was returned. Seven original photos have uncertain end visibility per the prior review. Five of these seven received retakes, and seven of the 31 originals with confirmed visible ends received retakes. None changed.
+
+On the separate validation split of 30 photos from 16 shoe groups, the strict profile made no changes. The inset and extra-scale profiles reduced retakes from 8/30 to 6/30 by classifying `insufficient06_L` and `insufficient06_R` as outward wear. Both are labeled no wear and belong to the same shoe group. Correct results stayed at 14/30 and no-wear recall stayed at 0/8. The existing 5/20 validation edge false passes and 0/10 severe false passes were also unchanged. The lower retake count therefore reflects two additional wrong results.
+
+Among the 12 regression retakes, the strict check could not find flank references in seven cases and had no scored detection in five. Insets supplied reference points for those seven, with no new recovery. The extra scale supplied a usable detection for two additional originals, with no new correct result. The five no-wear retakes and six edge false passes from the retired targeted checkpoint were also unchanged under all profiles. None meets the criteria for a production change. Keep the current policy. An end-visibility signal that relies less on the same wear detector's box is the next distinct approach to evaluate.
+
 ## Earlier two-scale comparison
 
 The ShoePlan export has overlapping shoe IDs across its original splits. Excluding IDs present in training or validation left 38 test photos from 21 shoe groups. The export and source-crop rows represent the same test shoes. These photos were reused to compare changes on the same inputs.
