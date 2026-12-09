@@ -1,6 +1,6 @@
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -10,7 +10,7 @@ import sharp from "sharp";
 import ts from "typescript";
 import { compareRotation, rotateOutsolePhoto, summarizeSwappedSlots } from "./outsole-orientation.mjs";
 import { correctOutsoleOrientation, detectOutsoleOrientation } from "./outsole-conditional-orientation.mjs";
-import { traceOutsolePair, traceOutsoleView } from "./outsole-decision-trace.mjs";
+import { traceOutsoleLocalization, traceOutsolePair, traceOutsoleView } from "./outsole-decision-trace.mjs";
 
 const repo = fileURLToPath(new URL("..", import.meta.url));
 const require = createRequire(import.meta.url);
@@ -206,6 +206,7 @@ const { values } = parseArgs({
     "orientation-labels": { type: "string" },
     "trace-inside": { type: "boolean" },
     "trace-views": { type: "boolean" },
+    "review-images": { type: "string" },
     "benchmark-weights": { type: "boolean" },
     "compare-clipping": { type: "string" },
   },
@@ -217,9 +218,13 @@ const conditional = values["conditional-orientation"];
 const orientationLabelsFile = values["orientation-labels"];
 const diagnostic = values["trace-inside"];
 const traceViews = values["trace-views"];
-if (traceViews && (!values.dataset || !values["benchmark-weights"])) {
-  throw Error("--trace-views requires a local dataset manifest and --benchmark-weights");
+if (traceViews && (!(values.dataset || values.yolo) || !values["benchmark-weights"])) {
+  throw Error("--trace-views requires a local dataset and --benchmark-weights");
 }
+if (values["review-images"] && !traceViews) {
+  throw Error("--review-images requires --trace-views");
+}
+const reviewDirectory = values["review-images"] ? resolve(values["review-images"]) : null;
 const weightsBenchmark = values["benchmark-weights"];
 const clippingRevision = values["compare-clipping"];
 if (clippingRevision && !weightsBenchmark) throw Error("Clipping comparison requires --benchmark-weights");
@@ -247,13 +252,14 @@ if ((conditional || diagnostic) && values.yolo) {
 }
 if (values["include-truncated"]) dataset.push(...await truncatedPhotos(dataset, false));
 if (values["include-edge-crops"]) dataset.push(...await truncatedPhotos(dataset, true));
+if (reviewDirectory) mkdirSync(reviewDirectory);
 process.chdir(repo);
 const old = conditional || diagnostic || weightsBenchmark ? null : loadModule("outsoleModel", new Map(), values.baseline).analyzeOutsoleImage;
 const cache = new Map();
 const { prepareOutsoleImage, prepareSmallerOutsoleView } = loadModule("outsoleInput", cache);
 // Expose the original scorer only in the offline diagnostic runner.
 const decision = loadModule("outsoleDecision", cache, undefined, (diagnostic || traceViews)
-  ? "\nexport { scoreOutsoleView, MINIMUM_SCORE, MINIMUM_CLASS_MARGIN };" : "");
+  ? "\nexport { scoreOutsoleView, MINIMUM_SCORE, MINIMUM_CLASS_MARGIN, hasClippedOutsoleEnd, hasOutsolePixelsAtEdge, supportsCloseUpNoWear };" : "");
 const { analyzePreparedOutsole, classifyOutsoleViews } = decision;
 const clippingCache = new Map();
 const clippingBaseline = clippingRevision
@@ -317,10 +323,17 @@ for (const { name, group, side, expected, image, invalidCase } of dataset) {
   }
   if (diagnostic || traceViews) {
     row.trace = { ...traceOutsolePair(traces.full, traces.smaller, after, decision), ...traces };
+    if (traceViews) {
+      row.trace.localization = traceOutsoleLocalization(prepared, traces.full, traces.smaller, decision);
+    }
     if (!prepared) {
       const metadata = await sharp(photo, { limitInputPixels: 32_000_000 }).metadata().catch(() => null);
       if (metadata) row.trace.photo = { ...metadata.autoOrient, format: metadata.format };
     }
+  }
+  if (reviewDirectory) {
+    row.reviewImage = `${String(rows.length + 1).padStart(3, "0")}.png`;
+    await sharp(photo).autoOrient().png().toFile(resolve(reviewDirectory, row.reviewImage));
   }
   if (values.orientation || conditional) {
     const rotatedPhoto = await rotateOutsolePhoto(image);

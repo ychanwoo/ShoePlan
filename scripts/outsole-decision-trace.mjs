@@ -27,7 +27,25 @@ export function traceOutsoleView(output, bounds, decision) {
   } else if (!view.hasMargin) gate = "frame-margin";
   else if (view.aspectRatio < 1.35) gate = "aspect-ratio";
   else if (view.aspectRatio < 1.9) gate = view.score >= 0.4 ? "wide-needs-second-view" : "wide-score";
-  return { ranked, classMargin, frameMargin, width, height, gate, scoredView: view };
+  const photoBox = top.box ? {
+    left: (x1 - bounds.left) / bounds.width,
+    top: (y1 - bounds.top) / bounds.height,
+    right: (x2 - bounds.left) / bounds.width,
+    bottom: (y2 - bounds.top) / bounds.height,
+  } : null;
+  return { ranked, classMargin, frameMargin, width, height, gate, scoredView: view, photoBox };
+}
+
+export function traceOutsoleLocalization(photo, full, smaller, decision) {
+  if (!photo || !full || !smaller) return null;
+  const first = full.scoredView;
+  const second = smaller.scoredView;
+  const spillsAtEnd = decision.hasClippedOutsoleEnd(first, second);
+  return {
+    spillsAtEnd,
+    reachesPixelEdge: first && second ? decision.hasOutsolePixelsAtEdge(photo, first, second) : null,
+    closeUpGeometry: [first, second].map((view) => decision.supportsCloseUpNoWear(view)),
+  };
 }
 
 export function traceOutsolePair(full, smaller, result, decision) {

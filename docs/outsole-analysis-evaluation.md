@@ -323,6 +323,61 @@ On the source crops, both models confused inward wear with outward wear twice an
 
 Keep the current model. Further work should measure toe and heel localization separately from wear classification so that improving one metric does not hide a regression in the other. Keep the edge-crop and no-wear results as regression gates. Use fresh shoe groups for a deployment decision when they are available.
 
+## Toe and heel localization replay
+
+Replay the current model and the targeted checkpoint on the same 38 original source crops, 26 synthetic edge crops, and 13 severely truncated crops. Keep the YOLO wear labels and deployed inference code unchanged. Review both outsole ends in the photos. Seven originals have an end close to a frame edge or partly obscured, so report those separately. The sole ends remain visible in the five no-wear regressions, even where the framing is tight at the sides. The six edge regressions genuinely lose a toe or heel.
+
+```sh
+SHOEPLAN_ONNX_MODEL_PATH="$PWD/models/best.onnx" node scripts/evaluate-outsole.mjs \
+  --yolo "$YOLO_EXPORT" --crops "$DATA_ROOT/data_crop" --benchmark-weights --trace-views \
+  --include-truncated --include-edge-crops --review-images "$REVIEW_DIR/photos" > "$REVIEW_DIR/current.json"
+SHOEPLAN_ONNX_MODEL_PATH="$EXPERIMENT/candidate/candidate.onnx" node scripts/evaluate-outsole.mjs \
+  --yolo "$YOLO_EXPORT" --crops "$DATA_ROOT/data_crop" --benchmark-weights --trace-views \
+  --include-truncated --include-edge-crops > "$REVIEW_DIR/candidate.json"
+node scripts/summarize-outsole-localization.mjs "$REVIEW_DIR/current.json" "$REVIEW_DIR/candidate.json" \
+  > "$REVIEW_DIR/localization-summary.json"
+```
+
+Create the local review directory before running the commands. The evaluator creates the photos subdirectory and writes numbered PNGs in report order. Keep photos and JSON reports outside Git. The [review fixture](../scripts/outsole-localization-review.json) records the 11 priority cases and the original photos excluded from the end-visibility comparison.
+
+| Observation | Current | Targeted candidate |
+| --- | ---: | ---: |
+| Originals with confirmed visible ends, at least one raw box end outside | 3/31 | 9/31 |
+| Originals with uncertain visibility, at least one raw box end outside | 2/7 | 6/7 |
+| Edge crops with both raw boxes entirely inside along the crop axis | 7/26 | 4/26 |
+| Edge crops with at least one scored box inside along the crop axis | 14/26 | 13/26 |
+| Edge crops accepted by the full decision | 0/26 | 6/26 |
+| Severely truncated crops accepted | 0/13 | 0/13 |
+
+The raw box is the highest-scoring detection before score and class-margin filtering. The measured endpoints are the box projections along the photo's length, with a horizontal axis for the sideways original. This measures frame geometry without assuming the highest-scoring box is accurate. One original (`inside02_R`) failed photo preparation for both checkpoints and contributed no box. Scored boxes have already passed the score, class-margin and size checks. An in-frame scored box can still fail the final decision.
+
+### Five new no-wear retakes
+
+No wear was the highest-scoring class at both scales in all five photos for both checkpoints. The operating model used its close-up no-wear path. Each candidate had at least one out-of-frame end, and all five triggered the current cross-scale end-spill rejection.
+
+| Photo | Candidate ends outside the frame |
+| --- | --- |
+| `insufficient01_L` | Toe and heel on the full-size view |
+| `insufficient01_R` | Heel on the full-size view and toe on the smaller view |
+| `insufficient04_L` | Toe and heel on the full-size view and toe on the smaller view |
+| `insufficient05_L` | Toe on both views |
+| `insufficient05_R` | Toe and heel on the full-size view and toe on the smaller view |
+
+### Six newly accepted edge crops
+
+| Source and cut | Candidate result | Why the existing rejection missed it |
+| --- | --- | --- |
+| `inside03_L`, toe | Outward wear | Both operating-model scores were below 0.30. The candidate's smaller view reached 0.39 with its box starting 7.2% below the cut edge. |
+| `insufficient02_L`, toe | No wear | Both operating-model scores were below 0.30. The candidate's smaller view reached 0.33 with its box starting 3.8% below the cut edge. The full-size candidate view failed the score threshold, leaving only one scored box. |
+| `neutral03_L`, heel | Indeterminate | The operating model's pixel-edge check rejected the crop. Candidate spill was only 0.030% in the full-size view, below the 0.3% two-view rejection threshold. That spill made the full-size box ineligible for the pixel-edge check. The smaller view had sufficient margin and classified the photo. |
+| `outside01_L`, toe | Outward wear | Candidate full-size spill was 0.282%, just below the 0.3% threshold. The smaller view passed with a 10.8% gap below the cut edge. The operating model's smaller view failed the score threshold. |
+| `outside03_L`, toe | Indeterminate | The candidate's two boxes moved inside the frame. Both passed the margin check and the final decision found a qualifying elongated box. The operating model had only one box with margin, and it required agreement from a second wide view. |
+| `outside05_L`, toe | Outward wear | Both candidate boxes cleared the margin check. The operating model had a slight spill in its full-size view and only one wide view with margin. |
+
+The six cases need a retake regardless of the chosen wear class. Three were accepted after the smaller view became eligible with a substantial gap from the cut edge. One lost the pixel-edge rejection after slight spill. Two gained enough box margin. A general reduction of the spill threshold could affect some cut photos and would also increase the risk of rejecting tightly framed complete soles.
+
+Wear classification is a separate remaining problem. The two checkpoints both reported outward wear for the full `inside03_L` and `inside05_L` photos. The winning scored box kept both ends in frame in both cases. They also labeled both full `inside01` sides indeterminate with in-frame boxes. Use these full-photo results when measuring classification changes. Keep the current weights in production, preserve the zero false passes on the 26 edge crops, and test photo completeness separately from wear recognition before changing any inference rules.
+
 ## Earlier two-scale comparison
 
 The ShoePlan export has overlapping shoe IDs across its original splits. Excluding IDs present in training or validation left 38 test photos from 21 shoe groups. The export and source-crop rows represent the same test shoes. These photos were reused to compare changes on the same inputs.

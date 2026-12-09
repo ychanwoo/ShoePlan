@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { traceOutsolePair, traceOutsoleView } from "./outsole-decision-trace.mjs";
+import { traceOutsoleLocalization, traceOutsolePair, traceOutsoleView } from "./outsole-decision-trace.mjs";
 
 const bounds = { left: 90, top: 0, width: 320, height: 768 };
 const decision = {
@@ -28,4 +28,34 @@ test("separates photo rejection from conflicting eligible views and geometry rej
   smaller.scoredView.hasMargin = false;
   assert.deepEqual(traceOutsolePair(full, smaller, unknown, decision), { stage: "no-qualifying-view-or-consensus" });
   assert.deepEqual(traceOutsolePair(full, smaller, { className: "inside" }, decision), { stage: "classified" });
+});
+
+test("keeps an unscored detection box in photo coordinates without hiding spill", () => {
+  const trace = traceOutsoleView(
+    [0, 10, 300, 590, 0.19, 3],
+    { left: 52, top: 12, width: 400, height: 576 },
+    decision,
+  );
+  assert.equal(trace.gate, "score");
+  assert.equal(trace.scoredView, null);
+  assert.ok(trace.photoBox.top < 0);
+  assert.ok(trace.photoBox.bottom > 1);
+});
+
+test("only evaluates the pixel-edge check with two scored detections", () => {
+  const photo = {};
+  const detection = { className: "insufficient" };
+  const guards = {
+    hasClippedOutsoleEnd: (full, smaller) => full === detection && smaller === detection,
+    hasOutsolePixelsAtEdge: (input, full, smaller) => input === photo && full === detection && smaller === detection,
+    supportsCloseUpNoWear: (view) => view === detection,
+  };
+  const scored = { scoredView: detection };
+  assert.equal(traceOutsoleLocalization(null, scored, scored, guards), null);
+  assert.deepEqual(traceOutsoleLocalization(photo, scored, { scoredView: null }, guards), {
+    spillsAtEnd: false, reachesPixelEdge: null, closeUpGeometry: [true, false],
+  });
+  assert.deepEqual(traceOutsoleLocalization(photo, scored, scored, guards), {
+    spillsAtEnd: true, reachesPixelEdge: true, closeUpGeometry: [true, true],
+  });
 });
