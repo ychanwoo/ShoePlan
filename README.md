@@ -48,6 +48,8 @@ ShoePlan은 등록한 러닝화의 남은 주행거리와 교체 시점을 안�
 | `neutral`      | 판별 불가   |
 | `insufficient` | 마모 없음   |
 
+모델의 분류 성능, 정상 사진 재촬영률, 잘린 사진 오통과를 어떻게 검증했는지는 [아웃솔 분석 평가 기록](docs/outsole-analysis-evaluation.md)에서 확인할 수 있습니다.
+
 ## 서비스 구조
 
 ```text
