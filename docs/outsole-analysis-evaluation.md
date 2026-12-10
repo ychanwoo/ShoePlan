@@ -453,6 +453,48 @@ On the 11 reviewed regression cases from the retired targeted checkpoint, both s
 
 Keep the current production policy. The independent silhouette exposed genuine cuts that a wear detector could accept. It increased retakes on the current regression set, and enabling recovery added wrong labels on validation. Use the existing full-photo inward-wear errors to test classification separately.
 
+## Inward-wear classification on complete outsole photos
+
+Train an offline four-class logistic classifier on regional tread descriptors. The descriptors summarize gradient direction and strength in paired side patches across three sections of the source crop. Flip one shoe side to align the patch convention, and average scores from the two 180-degree poses so that the replay does not require a manual orientation label. Balance classes and shoe groups during fitting. Keep the original YOLO labels and remove the five shoe groups previously held back for provenance review. The fit uses 539 source photos from 270 shoe groups, including 48 inward, 152 outward, 157 indeterminate, and 182 no-wear photos. The 16 validation and 21 regression shoe groups are disjoint from training and each other.
+
+Only an already accepted outward or indeterminate result is eligible for reassignment to inward wear. The current photo preparation and suitability decision runs first. A retake stays a retake and no-wear results are outside the reassignment. Search the fixed score and margin grid on validation. Select a setting only if it improves inward recall while preserving correct counts in the other classes. Evaluate the best inward-gain setting as a diagnostic even if it fails selection. Keep the model and per-photo artifacts outside Git.
+
+```sh
+for split in tuning test; do
+  SHOEPLAN_ONNX_MODEL_PATH="$PWD/models/best.onnx" node scripts/evaluate-outsole.mjs \
+    --yolo "$YOLO_EXPORT" --crops "$DATA_ROOT/data_crop" --split "$split" \
+    --benchmark-weights --trace-views --include-truncated --include-edge-crops \
+    --review-images "$REVIEW_DIR/$split-photos" > "$REVIEW_DIR/$split-current.json"
+done
+python scripts/evaluate-inward-wear-classifier.py \
+  --inventory "$TRAIN_INVENTORY" --holdback "$REVIEWED_SELECTION" \
+  --tuning-report "$REVIEW_DIR/tuning-current.json" --tuning-photos "$REVIEW_DIR/tuning-photos" \
+  --test-report "$REVIEW_DIR/test-current.json" --test-photos "$REVIEW_DIR/test-photos" \
+  > "$REVIEW_DIR/comparison.json"
+python -m unittest discover -s scripts -p 'test_inward_wear_classifier.py'
+```
+
+Create the local review directory before running the commands. Use the group-disjoint inventory and final reviewed selection from the earlier training example review. This replay uses OpenCV, NumPy and SciPy.
+
+| Source-crop regression measure | Current | Diagnostic classifier |
+| --- | ---: | ---: |
+| 과회내 correct | 2/10 | 2/10 |
+| 과회외 correct | 4/8 | 4/8 |
+| 판별 불가 correct | 7/10 | 7/10 |
+| 마모 없음 correct | 5/10 | 5/10 |
+| 과회내 labeled 과회외 | 2 | 2 |
+| 과회외 labeled 과회내 | 0 | 0 |
+| 과회내 labeled 판별 불가 | 3 | 3 |
+| Valid-photo retakes | 12/38 | 12/38 |
+| Edge crops incorrectly accepted | 0/26 | 0/26 |
+| Severely truncated crops incorrectly accepted | 0/13 | 0/13 |
+
+No setting passed validation. The diagnostic setting used an inward score of at least 0.40 and required inward to have the highest score. On validation it corrected one inward photo (0/7 to 1/7), but sent three correct outward photos to inward (6/7 to 3/7). Overall validation accuracy fell from 14/30 to 12/30. On regression it changed one already wrong label, `neutral02_L`, from outward to inward. The regression correct count stayed at 18/38. Both split retake counts and clipped acceptance remained fixed by construction.
+
+The four confirmed complete inward misses with an accepted label were already upright in the visual review. The pair `inside01_L` and `inside01_R` shows prominent worn regions in the forepart, yet the classifier still favored indeterminate for both. The cropped `inside03_L` retains part of the other shoe, and its experimental inward score of 0.36 did not reach the diagnostic threshold. The localized side pattern in `inside05_L` is harder to interpret because wear extends across the sole. Its original label remains in the regression set. The fifth accepted inward miss, `inside38_L`, was reported separately because the full source could not be verified and the heel is partly obscured. Swapping the side metadata experimentally changed several scores, including 0.02 to 0.77 on `inside01_L`. That sensitivity does not establish a side-label error. The 180-degree averaging gives no preference to one of the two input orientations.
+
+Keep the current model. The regional descriptor experiment did not improve inward recognition without confusions in the opposite direction. The observed results do not support advancing a candidate to release validation.
+
 ## Earlier two-scale comparison
 
 The ShoePlan export has overlapping shoe IDs across its original splits. Excluding IDs present in training or validation left 38 test photos from 21 shoe groups. The export and source-crop rows represent the same test shoes. These photos were reused to compare changes on the same inputs.
