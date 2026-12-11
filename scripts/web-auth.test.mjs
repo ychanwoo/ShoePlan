@@ -23,6 +23,10 @@ function load(path, dependencies) {
       if (name === "node:crypto") return crypto;
       if (name === "next/server") return { NextResponse };
       if (name in dependencies) return dependencies[name];
+      if (["@/constants/selectModalOptions", "@/lib/shoeRegistration", "@/lib/legacyShoeLife",
+        "@/lib/surveyStorage", "@/utils/calculateShoeLife"].includes(name)) {
+        return load(name.slice(2), dependencies);
+      }
       throw new Error(`Unexpected dependency: ${name}`);
     },
   });
@@ -173,11 +177,21 @@ test("profile sync derives the row owner from the verified session", async () =>
     "@supabase/supabase-js": { createClient: () => ({
       from(table) {
         assert.equal(table, "user_profile");
-        return { async upsert(row) { writes.push(row); return { error: null }; } };
+        let pending;
+        return {
+          select() { return this; },
+          eq() { return this; },
+          update() { return this; },
+          upsert(row) { pending = row; writes.push(row); return this; },
+          async maybeSingle() { return { data: pending ?? null }; },
+        };
       },
     }) },
   });
-  const draft = request({ oauthId: "different-fixture-owner", sessionData: JSON.stringify({ shoeBrand: "Nike" }) });
+  const draft = request({ oauthId: "different-fixture-owner", sessionData: JSON.stringify({
+    completed: true, height: 170, weight: 70, shoeBrand: "Nike", shoeModel: "Pegasus",
+    runningDistance: "50~100km", shoeAge: "3개월", runningMix: { easy: 100 },
+  }) });
   assert.equal((await route.POST(draft.clone())).status, 401);
   assert.equal(writes.length, 0);
   session = { oauthId: "runner-1", provider: "google" };

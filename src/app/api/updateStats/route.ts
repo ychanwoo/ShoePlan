@@ -2,20 +2,8 @@ import { NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
 import { getWebSession, privateResponseHeaders } from "@/lib/webAuth";
 
-interface UpdatePayload {
-  running_distance?: string;
-  running_type?: string;
-  shoe_brand?: string;
-  shoe_model?: string;
-  shoe_age?: string;
-  updated_at?: string;
-  accumulated_distance?: number;
-  is_running?: boolean;
-  // recommend 추가 데이터
-  running_place?: string;
-  shoe_pros?: string;
-  shoe_cons?: string;
-}
+import { isCatalogShoe, parseRunningMix, summarizeRunningMix } from "@/lib/shoeRegistration";
+import { distanceMap, initializeShoeMileage, parseProfileTimestamp, profileShoeData, updateShoeMileage } from "@/utils/calculateShoeLife";
 
 const supabase = createClient(
   process.env.NEXT_PUBLIC_SUPABASE_URL!,
@@ -45,115 +33,68 @@ export async function GET() {
   }
 }
 
+const reply = (data: object, status = 200) => NextResponse.json(data, { status, headers: privateResponseHeaders });
+
 export async function POST(req: Request) {
   try {
     const oauthId = (await getWebSession())?.oauthId;
-
-    if (!oauthId) {
-      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+    if (!oauthId) return reply({ error: "로그인이 필요합니다." }, 401);
+    const body = await req.json().catch(() => null);
+    if (!body || typeof body !== "object" || Array.isArray(body)) return reply({ error: "입력값을 확인해 주세요." }, 400);
+    const { data: old, error: lookupError } = await supabase.from("user_profile")
+      .select("*").eq("oauth_id", oauthId).maybeSingle();
+    if (lookupError) throw lookupError;
+    if (!old) return reply({ error: "먼저 러닝화 설문을 완료해 주세요." }, 404);
+    if (body.expectedUpdatedAt !== undefined && body.expectedUpdatedAt !== old.updated_at) {
+      return reply({ error: "다른 곳에서 신발 정보가 변경됐어요. 새로고침한 뒤 다시 시도해 주세요." }, 409);
     }
 
-    const body = await req.json();
-
-    const { data: oldData } = await supabase
-      .from("user_profile")
-      .select("*")
-      .eq("oauth_id", oauthId)
-      .single();
-
-    let newAccumulatedDistance = Number(oldData?.accumulated_distance) || 0;
-
-    const isShoeChanged =
-      (body.brand && body.brand !== oldData?.shoe_brand) ||
-      (body.model && body.model !== oldData?.shoe_model);
-
-    if (isShoeChanged) {
-      newAccumulatedDistance = 0;
-    } else if (oldData) {
-      const distMap: Record<string, number> = {
-        "50km 미만": 25,
-        "50~100km": 75,
-        "100~200km": 150,
-        "200~300km": 250,
-        "300km 이상": 350,
-      };
-      const oldMonthlyDistance =
-        oldData.running_distance === "직접입력"
-          ? Number(oldData.running_distance_custom || 0)
-          : distMap[oldData.running_distance] || 0;
-
-      if (newAccumulatedDistance === 0 && oldData.shoe_age) {
-        const monthMap: Record<string, number> = {
-          "0개월": 0,
-          "1개월": 1,
-          "3개월": 3,
-          "6개월": 6,
-          "9개월": 9,
-          "12개월": 12,
-          "18개월": 18,
-          "24개월 이상": 24,
-        };
-        const oldMonthsUsed = monthMap[oldData.shoe_age] ?? 1;
-        newAccumulatedDistance = oldMonthlyDistance * oldMonthsUsed;
+    const data: Record<string, unknown> = {};
+    const identityProvided = body.brand !== undefined || body.model !== undefined;
+    if (identityProvided && !isCatalogShoe(body.brand, body.model)) return reply({ field: "shoe", error: "목록에서 브랜드와 모델을 선택해 주세요." }, 422);
+    const replacing = body.replaceShoe === true;
+    if (replacing && !identityProvided) return reply({ error: "교체할 러닝화 정보를 입력해 주세요." }, 400);
+    if (body.distance !== undefined) {
+      const custom = Number(body.distanceCustom);
+      if (body.distance === "직접입력" && Number.isFinite(custom) && custom > 0 && custom <= 3000) {
+        data.running_distance_custom = custom;
+      } else if (typeof body.distance === "string" && Object.hasOwn(distanceMap, body.distance)) {
+        data.running_distance_custom = null;
+      } else {
+        return reply({ field: "distance", error: "이 신발의 월간 주행거리를 확인해 주세요." }, 400);
       }
-
-      const oldDailyDistance = oldMonthlyDistance / 30;
-
-      //  마지막 저장일부터 오늘까지 며칠 지났는지 계산하는 로직
-      let passedDays = 0;
-      if (
-        oldData.is_running !== false &&
-        (oldData.updated_at || oldData.created_at)
-      ) {
-        const lastSavedDate = new Date(
-          oldData.updated_at || oldData.created_at,
-        );
-        const diffTime = new Date().getTime() - lastSavedDate.getTime();
-        passedDays = Math.floor(diffTime / (1000 * 60 * 60 * 24));
-        if (passedDays < 0) passedDays = 0;
+      data.running_distance = body.distance;
+    }
+    if (body.runningMix !== undefined) {
+      const mix = parseRunningMix(body.runningMix);
+      if (!mix) return reply({ field: "mix", error: "러닝 유형 비중의 합계가 100%인지 확인해 주세요." }, 400);
+      if (!Object.hasOwn(old, "running_mix")) {
+        return reply({ field: "mix", error: "러닝 비중 저장을 준비 중이에요. 잠시 후 다시 시도해 주세요." }, 503);
       }
-
-      // 이전 누적 거리 + (예전 하루 주행거리 * 지난 일수)를 더함
-      newAccumulatedDistance += oldDailyDistance * passedDays;
+      data.running_mix = mix;
+      data.running_type = summarizeRunningMix(mix);
     }
+    if (typeof body.isRunning === "boolean") data.is_running = body.isRunning;
+    if (typeof body.runningPlace === "string" && body.runningPlace) data.running_place = body.runningPlace;
+    if (Array.isArray(body.shoePros) && body.shoePros.length) data.shoe_pros = body.shoePros;
+    if (Array.isArray(body.shoeCons) && body.shoeCons.length) data.shoe_cons = body.shoeCons;
 
-    newAccumulatedDistance = Math.round(newAccumulatedDistance);
-
-    const updatePayload: UpdatePayload = {};
-
-    if (body.distance !== undefined && body.distance !== "")
-      updatePayload.running_distance = body.distance;
-    if (body.type !== undefined && body.type !== "")
-      updatePayload.running_type = body.type;
-    if (body.brand !== undefined && body.brand !== "")
-      updatePayload.shoe_brand = body.brand;
-    if (body.model !== undefined && body.model !== "")
-      updatePayload.shoe_model = body.model;
-    if (body.shoeAge !== undefined && body.shoeAge !== "")
-      updatePayload.shoe_age = body.shoeAge;
-    if (body.isRunning !== undefined) updatePayload.is_running = body.isRunning;
-    if (body.runningPlace !== undefined && body.runningPlace !== "")
-      updatePayload.running_place = body.runningPlace;
-    if (body.shoePros && body.shoePros.length > 0) {
-      updatePayload.shoe_pros = body.shoePros;
+    if (identityProvided) Object.assign(data, { shoe_brand: body.brand, shoe_model: body.model });
+    const now = Date.now();
+    if (replacing) {
+      data.shoe_age = "0개월";
+      Object.assign(data, initializeShoeMileage({ accumulatedDistance: 0 }, now));
+    } else if (old.shoe_model) {
+      Object.assign(data, updateShoeMileage(profileShoeData(old), profileShoeData({ ...old, ...data }), now));
     }
-
-    if (body.shoeCons && body.shoeCons.length > 0) {
-      updatePayload.shoe_cons = body.shoeCons;
-    }
-
-    updatePayload.accumulated_distance = newAccumulatedDistance;
-    updatePayload.updated_at = new Date().toISOString();
-
-    const { error } = await supabase
-      .from("user_profile")
-      .update(updatePayload)
-      .eq("oauth_id", oauthId);
-
-    if (error) throw error;
-    return NextResponse.json({ success: true });
-  } catch (error) {
-    console.error(error);
-    return NextResponse.json({ error: "Server error" }, { status: 500 });
+    data.updated_at = new Date(Math.max(now, (parseProfileTimestamp(old.updated_at) || 0) + 1)).toISOString();
+    const query = supabase.from("user_profile").update(data).eq("oauth_id", oauthId);
+    const result = await (old.updated_at == null ? query.is("updated_at", null) : query.eq("updated_at", old.updated_at))
+      .select("*").maybeSingle();
+    if (result.error) throw result.error;
+    if (!result.data) return reply({ error: "다른 곳에서 신발 정보가 변경됐어요. 새로고침한 뒤 다시 시도해 주세요." }, 409);
+    return reply({ success: true, profile: result.data });
+  } catch {
+    return reply({ error: "러닝 정보를 저장하지 못했어요. 다시 시도해 주세요." }, 500);
   }
 }

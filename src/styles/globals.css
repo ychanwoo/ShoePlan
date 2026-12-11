@@ -7,7 +7,10 @@ html,
 body {
   margin: 0;
   min-height: 100%;
-  overflow-x: hidden;
+  overflow-x: clip;
+}
+
+html {
   overscroll-behavior-y: none;
 }
 @media (max-width: 450px) {
@@ -102,6 +105,7 @@ body {
 /*---break---*/
 
 :root {
+  --shoeplan-frame-width: 27.5rem;
   --radius: 0.625rem;
   --background: oklch(1 0 0);
   --foreground: oklch(0.129 0.042 264.695);
@@ -215,7 +219,7 @@ body {
   grid-template-columns: repeat(4, minmax(0, 1fr));
   align-items: start;
   gap: .375rem;
-  width: min(100%, 27.5rem);
+  width: min(100%, var(--shoeplan-frame-width));
   min-height: calc(5.4375rem + env(safe-area-inset-bottom, 0px));
   margin-inline: auto;
   padding: .375rem .75rem env(safe-area-inset-bottom, 0px);
@@ -260,7 +264,8 @@ body {
   font-size: 1rem;
 }
 
-.shoeplan-frame .shoeplan-field > textarea:focus-visible {
+.shoeplan-frame .shoeplan-field > textarea:focus-visible,
+.shoeplan-frame input.shoeplan-percent-input:focus-visible {
   outline: none;
 }
 
@@ -286,7 +291,7 @@ body {
 .shoeplan-sheet {
   position: fixed;
   inset: auto 0 0;
-  width: min(100%, 27.5rem);
+  width: min(100%, var(--shoeplan-frame-width));
   max-width: none;
   max-height: 95dvh;
   margin-inline: auto;
@@ -296,6 +301,13 @@ body {
   background: #27323a;
 }
 
-.shoeplan-sheet::backdrop {
+.shoeplan-sheet::backdrop,
+.shoeplan-confirm-dialog::backdrop {
+  background: linear-gradient(rgb(0 0 0 / 50%) 0 0) center /
+    min(100%, var(--shoeplan-frame-width)) 100% no-repeat;
+}
+
+.shoeplan-sheet-overlay {
+  width: min(100%, var(--shoeplan-frame-width));
   background: rgb(0 0 0 / 50%);
 }

@@ -1,402 +1,203 @@
 "use client";
+
+import Link from "next/link";
+import { useEffect, useRef, useState } from "react";
 import HeaderBar from "@/components/common/HeaderBar";
-import { SelectModal } from "@/components/common/SelectModal";
 import TabBar from "@/components/common/TabBar";
-import {
-  BRANDS,
-  DISTANCE_OPTIONS,
-  MODELS,
-  RUNNING_TYPE_OPTIONS,
-} from "@/constants/selectModalOptions";
-import { StatsCard, StatsSelectField } from "./StatsFields";
-import { useCallback, useEffect, useState } from "react";
-import { usePathname } from "next/navigation";
 import Loading from "@/components/common/Loading";
+import RunningMixFields from "@/components/common/RunningMixFields";
+import ShoeIdentityFields from "@/components/common/ShoeIdentityFields";
+import { SelectModal } from "@/components/common/SelectModal";
+import { DISTANCE_OPTIONS } from "@/constants/selectModalOptions";
+import {
+  getLegacyRunningType, isCatalogShoe, parseRunningMix, runningTypes, type RunningMix, type ShoeIdentity,
+} from "@/lib/shoeRegistration";
+import { StatsCard, StatsSelectField } from "./StatsFields";
+
+type StatsProfile = {
+  shoe_brand?: string | null; shoe_model?: string | null; running_distance?: string | null;
+  running_distance_custom?: number | string | null; running_type?: string | null; running_mix?: unknown;
+  updated_at?: string | null; is_running?: boolean | null;
+};
+
+const action = "min-h-11 rounded-xl px-4 text-sm font-medium focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#8ad3ac]";
+
+function profileRunningMix(profile: StatsProfile): RunningMix {
+  const legacy = getLegacyRunningType(profile.running_type);
+  return parseRunningMix(profile.running_mix) ?? (legacy ? { [legacy]: 100 } : {});
+}
 
 export default function StatsPage() {
-  const pathname = usePathname();
+  const [profile, setProfile] = useState<StatsProfile | null>(null);
+  const [shoe, setShoe] = useState<ShoeIdentity>({ brand: "", model: "" });
+  const [mix, setMix] = useState<RunningMix>({});
+  const [distance, setDistance] = useState("");
+  const [customDistance, setCustomDistance] = useState("");
   const [isRunning, setIsRunning] = useState(true);
-  const [isSaving, setIsSaving] = useState(false);
+  const [distanceOpen, setDistanceOpen] = useState(false);
+  const [replaceShoe, setReplaceShoe] = useState(false);
   const [isLoading, setIsLoading] = useState(true);
-  const [open, setOpen] = useState<
-    null | "brand" | "model" | "distance" | "type"
-  >(null);
-  // 러닝화 교체 관련 상태
-  const [shoeConfirm, setShowConfirm] = useState(false);
-  const [pendingOpen, setPendingOpen] = useState<"brand" | "model" | null>(
-    null,
-  );
-  const [modalConfig, setModalConfig] = useState({
-    isOpen: false,
-    message: "",
-  });
+  const [isSaving, setIsSaving] = useState(false);
+  const [message, setMessage] = useState("");
+  const [error, setError] = useState<{ field?: "shoe" | "mix" | "distance"; message: string } | null>(null);
+  const saving = useRef(false);
+  const replaceDialog = useRef<HTMLDialogElement>(null);
 
-  const [value, setValue] = useState({
-    brand: "",
-    model: "",
-    distance: "",
-    type: "",
-    shoeAge: "",
-  });
-
-  // * 모달 닫기
-  const closeModal = () => {
-    setModalConfig({ isOpen: false, message: "" });
-  };
-
-  //* 기존 저장된 데이터 가져오기
-  const fetchUserData = useCallback(async () => {
-    setIsLoading(true);
-    try {
-      const response = await fetch("/api/updateStats", {
-        method: "GET",
-        headers: { "Content-Type": "application/json" },
-      });
-
-      if (!response.ok) {
-        console.warn("데이터를 불러오지 못했습니다. 로그인이 필요합니다.");
-        return;
-      }
-
-      const { data } = await response.json();
-
-      if (data) {
-        setValue({
-          brand: data.shoe_brand || "",
-          model: data.shoe_model || "",
-          distance: data.running_distance || "",
-          type: data.running_type || "",
-          shoeAge: data.shoe_age || "",
-        });
+  useEffect(() => {
+    const controller = new AbortController();
+    async function load() {
+      try {
+        const response = await fetch("/api/updateStats", { signal: controller.signal });
+        if (!response.ok) throw new Error("Could not load stats");
+        const { data } = await response.json() as { data: StatsProfile | null };
+        if (controller.signal.aborted) return;
+        if (!data) return;
+        setProfile(data);
+        setShoe({ brand: data.shoe_brand ?? "", model: data.shoe_model ?? "" });
+        setMix(profileRunningMix(data));
+        setDistance(data.running_distance ?? "");
+        setCustomDistance(String(data.running_distance_custom ?? ""));
         setIsRunning(data.is_running ?? true);
+      } catch {
+        if (!controller.signal.aborted) setError({ message: "러닝 정보를 불러오지 못했어요. 다시 시도해 주세요." });
+      } finally {
+        if (!controller.signal.aborted) setIsLoading(false);
       }
-    } catch (error) {
-      console.error("Error fetching user data:", error);
-    } finally {
-      setIsLoading(false);
     }
+    void load();
+    return () => controller.abort();
   }, []);
 
-  // * 경로가 stats일 경우 리렌더링
   useEffect(() => {
-    if (pathname === "/stats") fetchUserData();
-  }, [pathname, fetchUserData]);
+    if (!error?.field) return;
+    const target = error.field === "shoe" ? "stats-shoe" : "stats-running-profile";
+    document.getElementById(target)?.querySelector('[role="alert"]')?.scrollIntoView({ block: "center" });
+  }, [error]);
 
-  //* save버튼 클릭 시 update 되는 이벤트 핸들러
-  const handleSave = async () => {
-    if (isSaving) return;
+  async function save() {
+    if (saving.current || !profile) return;
+    setMessage("");
+    setError(null);
+    const shoeChanged = shoe.brand !== (profile.shoe_brand ?? "") || shoe.model !== (profile.shoe_model ?? "");
+    if ((shoeChanged || replaceShoe) && !isCatalogShoe(shoe.brand, shoe.model)) {
+      return setError({ field: "shoe", message: "러닝화 브랜드와 모델을 선택해 주세요." });
+    }
+    const previousMix = profileRunningMix(profile);
+    const mixChanged = runningTypes.some(({ id }) => mix[id] !== previousMix[id]);
+    const portions = mixChanged ? parseRunningMix(mix) : null;
+    if (mixChanged && !portions) return setError({ field: "mix", message: Object.keys(mix).length
+      ? "비중 합계를 100%로 맞춰 주세요."
+      : "러닝 유형을 하나 이상 선택해 주세요." });
+    if (distance === "직접입력" && (!Number.isFinite(Number(customDistance)) || Number(customDistance) <= 0 || Number(customDistance) > 3000)) {
+      return setError({ field: "distance", message: "이 신발로 달리는 월간 거리를 입력해 주세요." });
+    }
+    saving.current = true;
     setIsSaving(true);
-
     try {
       const response = await fetch("/api/updateStats", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          distance: value.distance,
-          type: value.type,
-          brand: value.brand,
-          model: value.model,
-          shoeAge: value.shoeAge,
-          isRunning: isRunning,
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ ...((shoeChanged || replaceShoe) ? shoe : {}), ...(distance ? { distance, distanceCustom: customDistance } : {}),
+          ...(portions ? { runningMix: portions } : {}), isRunning, replaceShoe,
+          expectedUpdatedAt: profile.updated_at ?? null,
         }),
       });
-
-      if (response.ok) {
-        setModalConfig({
-          isOpen: true,
-          message: "러닝 데이터 저장 성공~! 🏃‍♂️",
-        });
-        fetchUserData();
+      const result = await response.json();
+      if (response.ok && result.profile) {
+        setProfile(result.profile);
+        setReplaceShoe(false);
+        setMessage("러닝 정보를 저장했어요.");
       } else {
-        const errorData = await response.json();
-        setModalConfig({
-          isOpen: true,
-          message: `저장 실패.. 다시 시도해 주세요.` + errorData.error,
-        });
+        setError({ field: ["shoe", "mix", "distance"].includes(result.field) ? result.field : undefined,
+          message: result.error || "저장하지 못했어요. 다시 시도해 주세요." });
       }
-    } catch (err) {
-      console.error(err);
-      setModalConfig({
-        isOpen: true,
-        message: "저장 중 오류가 발생했습니다. 다시 시도해 주세요.",
-      });
+    } catch {
+      setError({ message: "연결이 끊겼어요. 다시 시도해 주세요." });
     } finally {
+      saving.current = false;
       setIsSaving(false);
     }
-  };
-
-  //* 러닝화 변경 시 실행되는 함수
-  const handleShoeChangeRequest = (type: "brand" | "model") => {
-    // 이미 신발이 등록되어 있는 상태에서 변경하려고 할 때만 모달을 띄움
-    if (value.brand || value.model) {
-      setPendingOpen(type);
-      setShowConfirm(true);
-    }
-  };
-
-  //* 모달에서 예를 눌렀을 때
-  const handleConfirmYes = () => {
-    if (pendingOpen) setOpen(pendingOpen);
-    setShowConfirm(false);
-    setPendingOpen(null);
-  };
-
-  //* 모달에서 아니오를 눌렀을 때
-  const handleConfirmNo = () => {
-    setShowConfirm(false);
-    setPendingOpen(null);
-  };
+  }
 
   if (isLoading) return <Loading />;
-
   return (
-    <>
+    <div className="flex h-dvh flex-col">
       <HeaderBar title="Stats" />
+      <main aria-label="신발 설정" tabIndex={0}
+        className="min-h-0 flex-1 overflow-y-auto overscroll-y-contain scroll-pt-4 scroll-pb-[calc(7rem+env(safe-area-inset-bottom))]">
+        <div className="mx-auto max-w-95 space-y-4 px-5 pt-6 pb-[calc(7rem+env(safe-area-inset-bottom))]">
+          {!profile && error && <p role="alert" className="text-sm text-rose-300">{error.message}</p>}
+          {!profile && !error && <Link href="/steps" className="text-sm text-[#9ee0b9] underline underline-offset-4">러닝화 먼저 등록하기</Link>}
+          {profile && <>
+            <StatsCard id="stats-shoe" title="Running Shoe">
+              <ShoeIdentityFields value={shoe} disabled={isSaving} error={error?.field === "shoe" ? error.message : undefined}
+                onChange={(next) => { setShoe(next); setError(null); setMessage(""); }} />
+              <label className="flex min-h-11 items-center gap-2 border-t border-white/10 pt-3 text-sm text-[#CBD5E1]">
+                <input type="checkbox" checked={replaceShoe} disabled={isSaving}
+                  className="size-4 shrink-0 accent-[#78c99e]" onChange={(event) => {
+                    if (!event.target.checked) {
+                      setReplaceShoe(false);
+                      return;
+                    }
+                    const dialog = replaceDialog.current;
+                    if (!dialog) return;
+                    dialog.returnValue = "";
+                    dialog.showModal();
+                  }} />
+                새 러닝화로 교체하고 0km부터 시작
+              </label>
+            </StatsCard>
 
-      {/* Running modify */}
-      <div className="space-y-5 pt-10 h-[calc(100dvh-11vh)] overflow-y-auto">
-        <StatsCard title="Running Profile">
-          <StatsSelectField
-            label="Running Distance"
-            hint="(Monthly)"
-            value={value.distance}
-            placeholder="거리를 선택해주세요"
-            onClick={() => setOpen("distance")}
-          />
-          <StatsSelectField
-            label="Running Type"
-            value={value.type}
-            placeholder="타입을 선택해주세요"
-            onClick={() => setOpen("type")}
-          />
-        </StatsCard>
+            <StatsCard id="stats-running-profile" title="Running Profile">
+              <StatsSelectField label="이 신발의 월간 주행거리" value={distance} disabled={isSaving}
+                placeholder="거리를 선택해 주세요" onClick={() => setDistanceOpen(true)} />
+              {distance === "직접입력" && <label className="grid gap-2 text-sm text-[#CBD5E1]">
+                월간 주행거리 (km)
+                <input type="number" inputMode="decimal" min={1} max={3000} disabled={isSaving} value={customDistance}
+                  onChange={(event) => setCustomDistance(event.target.value)}
+                  className="min-h-11 w-full rounded-xl border border-[#718093] bg-[#1B242C] px-3 text-base text-white focus-visible:outline-2 focus-visible:outline-[#8ad3ac]" />
+              </label>}
+              {error?.field === "distance" && <p role="alert" className="text-sm text-rose-300">{error.message}</p>}
+              <RunningMixFields value={mix} disabled={isSaving} error={error?.field === "mix" ? error.message : undefined}
+                onChange={(next) => { setMix(next); setError(null); }} />
+            </StatsCard>
 
-        <StatsCard title="Running Shoe">
-          <StatsSelectField
-            label="Brand"
-            value={value.brand}
-            placeholder="브랜드를 선택해주세요"
-            onClick={() => handleShoeChangeRequest("brand")}
-          />
-          <StatsSelectField
-            label="Model"
-            value={value.model}
-            disabled={!value.brand}
-            placeholder="모델을 선택해주세요"
-            onClick={() => handleShoeChangeRequest("model")}
-          />
-        </StatsCard>
-
-        {/* Running status */}
-        <div className="shoeplan-card text-[#CBD5E1] bg-[#242E35] w-75 mx-auto pt-5 pb-5 rounded-2xl font-light transition-all duration-300">
-          <div className="flex items-center justify-between px-5 mb-4">
-            <div className="flex items-center gap-2">
-              <div className="w-1.5 h-5 bg-[#1E7F4F] rounded-full"></div>
-              <h2 className="text-white text-lg font-semibold tracking-wide">
-                Running Status
-              </h2>
-            </div>
-
-            <button
-              onClick={() => setIsRunning(!isRunning)}
-              className={`
-                relative w-14 h-7 rounded-full transition-colors duration-300 ease-in-out focus:outline-none
-                ${isRunning ? "bg-[#1E7F4F]" : "bg-[#6B7280]"}
-              `}
-              aria-label="Toggle Running Status"
-            >
-              <div
-                className={`
-                  absolute top-1 left-1 w-5 h-5 bg-white rounded-full shadow-md transition-transform duration-300 ease-in-out
-                  ${isRunning ? "translate-x-7" : "translate-x-0"}
-                `}
-              />
-            </button>
-          </div>
-
-          {/* Running / Breaking 선택 버튼 */}
-          <div className="flex gap-x-3 px-5">
-            <button
-              onClick={() => setIsRunning(true)}
-              className={`flex-1 h-8 rounded-xl text-sm font-medium transition-colors duration-200 ${
-                isRunning
-                  ? "bg-[#1E7F4F] text-white"
-                  : "bg-[#374151] text-[#9CA3AF] hover:bg-[#4B5563]"
-              }`}
-            >
-              Running
-            </button>
-            <button
-              onClick={() => setIsRunning(false)}
-              className={`flex-1 h-8 rounded-xl text-sm font-medium transition-colors duration-200 ${
-                !isRunning
-                  ? "bg-[#6B7280] text-white"
-                  : "bg-[#374151] text-[#9CA3AF] hover:bg-[#4B5563]"
-              }`}
-            >
-              Breaking
-            </button>
-          </div>
-
-          <div
-            className={`
-            overflow-hidden transition-all duration-300 ease-in-out
-            ${!isRunning ? "max-h-20 opacity-100 mt-4" : "max-h-0 opacity-0 mt-0"}
-          `}
-          >
-            <div className="mx-5 p-3 bg-black/20 rounded-xl border border-gray-600/50 flex gap-2 items-start">
-              <span className="text-amber-400/90 text-sm mt-0.5">⏸️</span>
-              <p className="text-xs text-gray-400 leading-relaxed">
-                현재 휴식기입니다. <br />
-                <span className="text-amber-100 font-medium">
-                  러닝화 수명 차감이 일시 정지
-                </span>
-                됩니다.
-              </p>
-            </div>
-          </div>
-        </div>
-
-        {/* Save button */}
-        <div
-          className="w-20 h-8.5 bg-[#1E7F4F] hover:bg-[#1e7f4ece] rounded-2xl text-white
-            flex justify-center
-            relative left-70 top-3 font-light mb-30 max-[361px]:left-60"
-          onClick={handleSave}
-        >
-          <button disabled={isSaving}>{isSaving ? "Saving..." : "Save"}</button>
-        </div>
-      </div>
-
-      <TabBar />
-
-      {shoeConfirm && (
-        <div className="fixed inset-0 z-100 flex items-center justify-center">
-          <div
-            className="absolute inset-0 mx-auto  max-w-110 bg-black/60"
-            onClick={handleConfirmNo}
-          />
-          <div className="relative z-10 bg-[#1B242C] text-white px-6 py-6 rounded-2xl shadow-2xl border border-[#242E35] w-[80%] max-w-sm flex flex-col gap-5">
-            <div className="flex flex-col items-center text-center mt-2">
-              <div className="w-10 h-10 flex items-center justify-center rounded-full bg-[#1E7F4F] text-xl font-bold mb-4">
-                !
+            <StatsCard title="Running Status" accent={isRunning ? "green" : "gray"}>
+              <div className="grid grid-cols-2 gap-2">
+                <button type="button" disabled={isSaving} aria-pressed={isRunning} onClick={() => setIsRunning(true)}
+                  className={`${action} ${isRunning ? "bg-[#1E7F4F] text-white" : "border border-[#718093] text-[#CBD5E1]"}`}>러닝 중</button>
+                <button type="button" disabled={isSaving} aria-pressed={!isRunning} onClick={() => setIsRunning(false)}
+                  className={`${action} ${!isRunning ? "bg-[#596574] text-white" : "border border-[#718093] text-[#CBD5E1]"}`}>휴식 중</button>
               </div>
-              <h3 className="text-lg font-bold text-white mb-2">
-                신발 변경 알림
-              </h3>
-              <p className="text-[#CBD5E1] text-sm font-medium leading-relaxed">
-                새 러닝화 구매하셨나요? <br />
-                새로운 신발로 저장 시
-                <span className="text-[#1E7F4F] font-bold">
-                  수명이 초기화
-                </span>{" "}
-                됩니다.
-              </p>
-            </div>
+              {!isRunning && <p className="text-xs text-[#aebbc8]">휴식 중에는 예상 주행거리가 늘어나지 않아요.</p>}
+            </StatsCard>
 
-            <div className="flex gap-3 mt-2">
-              <button
-                onClick={handleConfirmNo}
-                className="flex-1 py-3 rounded-xl bg-[#242E35] text-[#CBD5E1] text-sm font-medium hover:bg-slate-700 transition-colors"
-              >
-                아니오
-              </button>
-              <button
-                onClick={handleConfirmYes}
-                className="flex-1 py-3 rounded-xl bg-[#1E7F4F] text-white text-sm font-medium hover:bg-[#16663f] transition-colors"
-              >
-                예
+            <div className="flex items-center justify-between gap-3">
+              {error && !error.field
+                ? <p role="alert" className="text-sm text-rose-300">{error.message}</p>
+                : <p role="status" className="text-sm text-[#9ee0b9]">{message || (isSaving ? "러닝 정보를 저장하고 있어요…" : "")}</p>}
+              <button type="button" disabled={isSaving} onClick={() => void save()} className={`${action} shrink-0 bg-[#1E7F4F] text-white disabled:opacity-60`}>
+                {isSaving ? "저장 중…" : "Save"}
               </button>
             </div>
-          </div>
+          </>}
         </div>
-      )}
-
-      {open === "brand" && (
-        <SelectModal
-          openKey="brand"
-          title="Select Brand"
-          options={BRANDS}
-          value={value.brand}
-          onSelect={(item) => {
-            setValue({
-              brand: item,
-              model: "",
-              distance: value.distance,
-              type: value.type,
-              shoeAge: "0개월",
-            });
-            setOpen(null);
-          }}
-          onClose={() => setOpen(null)}
-        />
-      )}
-
-      {open === "model" && value.brand && (
-        <SelectModal
-          openKey="model"
-          title="Select Model"
-          options={MODELS[value.brand] ?? []}
-          value={value.model}
-          onSelect={(item) => {
-            setValue((prev) => ({ ...prev, model: item, shoeAge: "0개월" }));
-            setOpen(null);
-          }}
-          onClose={() => setOpen(null)}
-        />
-      )}
-
-      {open === "distance" && (
-        <SelectModal
-          openKey="distance"
-          title="Running Distance"
-          options={DISTANCE_OPTIONS}
-          value={value.distance}
-          onSelect={(item) => {
-            setValue((prev) => ({ ...prev, distance: item }));
-            setOpen(null);
-          }}
-          onClose={() => setOpen(null)}
-        />
-      )}
-
-      {open === "type" && (
-        <SelectModal
-          openKey="type"
-          title="Running Type"
-          options={RUNNING_TYPE_OPTIONS}
-          value={value.type}
-          onSelect={(item) => {
-            setValue((prev) => ({ ...prev, type: item }));
-            setOpen(null);
-          }}
-          onClose={() => setOpen(null)}
-        />
-      )}
-
-      {/* 저장 시 뜨는 모달 */}
-      {modalConfig.isOpen && (
-        <div
-          className="fixed inset-0 z-50 max-w-110 mx-auto flex items-center justify-center bg-black/60 transition-opacity"
-          onClick={closeModal}
-        >
-          <div
-            className="shoeplan-card bg-[#242E35] w-80 rounded-2xl p-6 flex flex-col items-center shadow-xl transform transition-all"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <p className="text-[#CBD5E1] text-center font-medium mb-6 mt-2">
-              {modalConfig.message}
-            </p>
-
-            <button
-              onClick={closeModal}
-              className="w-full h-11 bg-[#1E7F4F] hover:bg-[#196e43] text-white font-medium rounded-xl transition-colors"
-            >
-              확인
-            </button>
-          </div>
-        </div>
-      )}
-    </>
+      </main>
+      <TabBar />
+      <dialog ref={replaceDialog} aria-labelledby="replace-shoe-title" aria-describedby="replace-shoe-description"
+        className="shoeplan-confirm-dialog fixed inset-0 m-auto w-[calc(100%_-_2rem)] max-w-80 rounded-2xl border border-white/15 bg-[#242E35] p-6 text-[#CBD5E1] shadow-xl"
+        onClose={(event) => setReplaceShoe(event.currentTarget.returnValue === "yes")}>
+        <h2 id="replace-shoe-title" className="text-lg font-semibold text-white">새 러닝화로 교체할까요?</h2>
+        <p id="replace-shoe-description" className="mt-2 text-sm leading-relaxed">
+          저장하면 누적 주행거리가 0km로 초기화되고, 새 신발 기준으로 남은 수명을 다시 계산해요.
+        </p>
+        <form method="dialog" className="mt-5 grid grid-cols-2 gap-2">
+          <button type="submit" value="no" className={`${action} border border-[#718093] text-[#CBD5E1]`}>아니오</button>
+          <button type="submit" value="yes" className={`${action} bg-[#1E7F4F] text-white`}>예</button>
+        </form>
+      </dialog>
+      {distanceOpen && <SelectModal openKey="distance" title="이 신발의 월간 주행거리" options={[...DISTANCE_OPTIONS, "직접입력"]}
+        value={distance} onClose={() => setDistanceOpen(false)}
+        onSelect={(next) => { setDistance(next); setDistanceOpen(false); }} />}
+    </div>
   );
 }

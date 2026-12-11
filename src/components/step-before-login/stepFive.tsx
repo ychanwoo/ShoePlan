@@ -1,5 +1,4 @@
 "use client";
-import BrandLogo from "@/components/common/BrandLogo";
 import { StepNavigationProps } from "@/types/StepNavigationProps";
 import NextBtn from "../button/NextBtn";
 import { useState } from "react";
@@ -9,6 +8,7 @@ import RecommendStepModal from "../common/RecommendStepModal";
 import { useRouter } from "next/navigation";
 
 const options = [
+  "0개월",
   "1개월",
   "3개월",
   "6개월",
@@ -39,6 +39,7 @@ export default function StepFivePage({ onNext, onPrev }: StepNavigationProps) {
       });
       return;
     }
+    setSurveyData({ shoeAge: selected, completed: true });
     onNext();
     router.push("/steps/preview");
   };
@@ -54,17 +55,6 @@ export default function StepFivePage({ onNext, onPrev }: StepNavigationProps) {
 
   return (
     <>
-      {/* 상단 로고 이미지*/}
-      <div>
-        <BrandLogo size={100} className="ml-3" />
-      </div>
-
-      {/* Process */}
-      <div className="text-[#CBD5E1] flex gap-x-5 text-xl ml-7 mt-5 mb-10">
-        <h2>Process</h2>
-        <div aria-hidden="true">●●●●●</div>
-        <span className="sr-only">5단계 / 총 5단계</span>
-      </div>
 
       {/* Shoe Age 설명 */}
       <div className="text-[#CBD5E1] ml-7">

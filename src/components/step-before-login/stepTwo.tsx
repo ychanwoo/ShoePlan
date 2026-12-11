@@ -1,6 +1,5 @@
 "use client";
 
-import BrandLogo from "@/components/common/BrandLogo";
 import { StepNavigationProps } from "@/types/StepNavigationProps";
 import NextBtn from "../button/NextBtn";
 import PrevBtn from "../button/PrevBtn";
@@ -37,7 +36,7 @@ export default function StepTwoPage({ onNext, onPrev }: StepNavigationProps) {
   });
 
   const handleNext = () => {
-    if (!selected || (selected === "직접입력" && !customKm)) {
+    if (!selected || (selected === "직접입력" && (!Number.isFinite(Number(customKm)) || Number(customKm) <= 0 || Number(customKm) > 3000))) {
       setModalConfig({
         isOpen: true,
         message: "거리를 선택해 주세요 ⚠️",
@@ -77,19 +76,10 @@ export default function StepTwoPage({ onNext, onPrev }: StepNavigationProps) {
 
   return (
     <>
-      <div>
-        <BrandLogo size={100} className="ml-3" />
-      </div>
-
-      <div className="text-[#CBD5E1] flex gap-x-5 text-xl ml-7 mt-5 mb-10">
-        <h2>Process</h2>
-        <div aria-hidden="true">●●○○○</div>
-        <span className="sr-only">2단계 / 총 5단계</span>
-      </div>
 
       <div className="text-[#CBD5E1] ml-7">
         <h3 className="text-xl mb-3">Running Distance</h3>
-        <p>한 달에 얼마나 달리시나요?</p>
+        <p>이 러닝화로 한 달에 얼마나 달리나요?</p>
         <p>대략적인 거리만 알아도 충분해요</p>
       </div>
 

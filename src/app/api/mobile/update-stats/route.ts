@@ -2,74 +2,7 @@ import { NextResponse } from "next/server";
 import { mobileSupabase } from "@/lib/mobileOauth";
 import { getBearerToken, verifyMobileToken } from "@/lib/mobileToken";
 
-interface UserProfileRow {
-  accumulated_distance?: number | null;
-  created_at?: string | null;
-  is_running?: boolean | null;
-  running_distance?: string | null;
-  running_distance_custom?: number | null;
-  shoe_age?: string | null;
-  shoe_brand?: string | null;
-  shoe_model?: string | null;
-  updated_at?: string | null;
-}
-
-const DIST_MAP: Record<string, number> = {
-  "50km 미만": 25,
-  "50~100km": 75,
-  "100~200km": 150,
-  "200~300km": 250,
-  "300km 이상": 350,
-};
-
-const MONTH_MAP: Record<string, number> = {
-  "0개월": 0,
-  "1개월": 1,
-  "3개월": 3,
-  "6개월": 6,
-  "9개월": 9,
-  "12개월": 12,
-  "18개월": 18,
-  "24개월 이상": 24,
-};
-
-function resolveMonthlyDistance(row: UserProfileRow | null) {
-  if (!row?.running_distance) return 0;
-  if (row.running_distance === "직접입력") {
-    return Number(row.running_distance_custom || 0);
-  }
-  return DIST_MAP[row.running_distance] || 0;
-}
-
-function calculateAccumulatedDistance(
-  oldData: UserProfileRow | null,
-  body: Record<string, unknown>,
-) {
-  let nextDistance = Number(oldData?.accumulated_distance) || 0;
-  const brand = typeof body.brand === "string" ? body.brand : "";
-  const model = typeof body.model === "string" ? body.model : "";
-  const isShoeChanged =
-    (brand && brand !== oldData?.shoe_brand) ||
-    (model && model !== oldData?.shoe_model);
-
-  if (isShoeChanged) return 0;
-  if (!oldData) return nextDistance;
-
-  const oldMonthlyDistance = resolveMonthlyDistance(oldData);
-
-  if (nextDistance === 0 && oldData.shoe_age) {
-    nextDistance = oldMonthlyDistance * (MONTH_MAP[oldData.shoe_age] ?? 1);
-  }
-
-  if (oldData.is_running !== false && (oldData.updated_at || oldData.created_at)) {
-    const lastSavedDate = new Date(oldData.updated_at || oldData.created_at!);
-    const diffTime = Date.now() - lastSavedDate.getTime();
-    const passedDays = Math.max(0, Math.floor(diffTime / (1000 * 60 * 60 * 24)));
-    nextDistance += (oldMonthlyDistance / 30) * passedDays;
-  }
-
-  return Math.round(nextDistance);
-}
+import { initializeShoeMileage, parseProfileTimestamp, profileShoeData, updateShoeMileage, type ShoeProfile } from "@/utils/calculateShoeLife";
 
 function setIfPresent(
   updatePayload: Record<string, unknown>,
@@ -89,7 +22,7 @@ async function getProfile(oauthId: string) {
     .maybeSingle();
 
   if (error) throw error;
-  return data as UserProfileRow | null;
+  return data as ShoeProfile | null;
 }
 
 export async function GET(request: Request) {
@@ -117,11 +50,16 @@ export async function POST(request: Request) {
 
     const body = await request.json();
     const oldData = await getProfile(payload.oauthId);
+    const identityChanged = (typeof body.brand === "string" && body.brand !== "" && body.brand !== oldData?.shoe_brand)
+      || (typeof body.model === "string" && body.model !== "" && body.model !== oldData?.shoe_model);
+    const now = Date.now();
     const updatePayload: Record<string, unknown> = {
       oauth_id: payload.oauthId,
-      accumulated_distance: calculateAccumulatedDistance(oldData, body),
-      updated_at: new Date().toISOString(),
+      updated_at: new Date(Math.max(now, (parseProfileTimestamp(oldData?.updated_at) || 0) + 1)).toISOString(),
     };
+
+    if (typeof body.type === "string" && body.type !== "" && body.type !== oldData?.running_type &&
+        oldData && Object.hasOwn(oldData, "running_mix")) updatePayload.running_mix = null;
 
     setIfPresent(updatePayload, "running_distance", body.distance);
     setIfPresent(updatePayload, "running_type", body.type);
@@ -140,13 +78,20 @@ export async function POST(request: Request) {
       updatePayload.shoe_cons = body.shoeCons;
     }
 
-    const { data, error } = await mobileSupabase
-      .from("user_profile")
-      .upsert(updatePayload, { onConflict: "oauth_id" })
-      .select("*")
-      .single();
+    if (identityChanged || !oldData) {
+      Object.assign(updatePayload, initializeShoeMileage({ accumulatedDistance: 0 }, now));
+    } else if (oldData.shoe_model) {
+      Object.assign(updatePayload, updateShoeMileage(profileShoeData(oldData), profileShoeData({ ...oldData, ...updatePayload }), now));
+    }
+
+    const table = mobileSupabase.from("user_profile");
+    const update = table.update(updatePayload).eq("oauth_id", payload.oauthId);
+    const { data, error } = oldData
+      ? await (oldData.updated_at == null ? update.is("updated_at", null) : update.eq("updated_at", oldData.updated_at)).select("*").maybeSingle()
+      : await table.upsert(updatePayload, { onConflict: "oauth_id", ignoreDuplicates: true }).select("*").maybeSingle();
 
     if (error) throw error;
+    if (!data) return NextResponse.json({ error: "Profile changed. Reload and try again." }, { status: 409 });
 
     return NextResponse.json({ success: true, profile: data });
   } catch (error) {
