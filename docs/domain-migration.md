@@ -46,7 +46,7 @@ the new callback: the authorization and token-exchange redirect_uri must match.
 
 ## Verification
 
-- Run `node --test scripts/oauth-config.test.mjs`, `npm run lint`, and `npm run build`.
+- Run `node --test scripts/test/oauth-config.test.mjs`, `npm run lint`, and `npm run build`.
 - Confirm all three deployed login buttons request the new callback URLs.
 - Complete each provider login, refresh `/home`, log out, and log in again.
 - Confirm denied/canceled login behavior and Kakao Share links.

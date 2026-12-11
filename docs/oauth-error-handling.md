@@ -8,7 +8,7 @@ Mobile callbacks retain the server-side app redirect. Missing codes and provider
 
 ## Validation
 
-- `node --test scripts/oauth*.test.mjs scripts/mobile-callback.test.mjs`
+- `node --test scripts/test/oauth*.test.mjs scripts/test/mobile-callback.test.mjs`
 - `npm run lint`
 - `npm run build`
 - Browser: cancellation screen, missing-code screen, login return link, existing desktop layout.

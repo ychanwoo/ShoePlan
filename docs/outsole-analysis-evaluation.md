@@ -6,6 +6,8 @@ The thresholds are provisional. The result page and Kakao share text use the fou
 
 ## Run locally
 
+For the two offline Python unit suites, see [development setup](development.md#오프라인-아웃솔-평가).
+
 Start the Python service with the repository model and its pinned dependencies.
 
 ```sh
@@ -17,9 +19,9 @@ python -m uvicorn --app-dir model-server app:app --host 127.0.0.1 --port 8120 --
 From the repository root, run the invalid-input smoke cases and the labeled ShoePlan evaluation. The evaluator compares the baseline at `766184e`, the previous single-scale decision, and the current code. The `singleScale` rows record the top class and the first reason for a retake. With `--model-server`, it also compares the legacy and current FastAPI paths. It sends evaluation photos only to a loopback server.
 
 ```sh
-node scripts/evaluate-outsole.mjs --model-server http://127.0.0.1:8120
-node scripts/evaluate-outsole.mjs --yolo "$DATASET_DIR" --model-server http://127.0.0.1:8120
-node scripts/evaluate-outsole.mjs --yolo "$DATASET_DIR" --crops "$CROPS_DIR" --include-truncated --include-edge-crops --model-server http://127.0.0.1:8120
+node scripts/outsole/evaluate-outsole.mjs --model-server http://127.0.0.1:8120
+node scripts/outsole/evaluate-outsole.mjs --yolo "$DATASET_DIR" --model-server http://127.0.0.1:8120
+node scripts/outsole/evaluate-outsole.mjs --yolo "$DATASET_DIR" --crops "$CROPS_DIR" --include-truncated --include-edge-crops --model-server http://127.0.0.1:8120
 ```
 
 Set `DATASET_DIR` to the extracted ShoePlan v5 YOLO26 export and `CROPS_DIR` to its corresponding `data_crop` directory. Use `--split tuning` for the validation split. The evaluator groups left and right images by shoe ID and excludes IDs already present in training or tuning from the test split. Source crops are a second representation of the same held-out shoes. `--include-truncated` adds a deterministic negative sample by cutting each selected photo approximately in half along its longer axis. `--include-edge-crops` adds versions with one fifth removed from either end. The evaluator reports coverage, invalid-photo acceptance, a confusion matrix, precision and recall, and runtime disagreements.
@@ -31,8 +33,8 @@ For a separate dataset, use `--dataset path/to/manifest.json` with an array of r
 Run the comparison on the YOLO export and then on the corresponding source crops. Exported images and crops are two views of the same shoes. Record them separately. Leave the JSON reports outside Git.
 
 ```sh
-node scripts/evaluate-outsole.mjs --yolo "$DATASET_DIR" --orientation > /tmp/outsole-export.json
-node scripts/evaluate-outsole.mjs --yolo "$DATASET_DIR" --crops "$CROPS_DIR" --orientation \
+node scripts/outsole/evaluate-outsole.mjs --yolo "$DATASET_DIR" --orientation > /tmp/outsole-export.json
+node scripts/outsole/evaluate-outsole.mjs --yolo "$DATASET_DIR" --crops "$CROPS_DIR" --orientation \
   --include-truncated --include-edge-crops > /tmp/outsole-crops.json
 ```
 
@@ -70,12 +72,12 @@ The experiment checks whether a photo shows an isolated sole against a reasonabl
 For this experiment, visually mark the existing images `toeUp`, `toeDown`, `sideways` or `uncertain` in a separate JSON object keyed by the evaluator's shoe-side name (for example, `"inside01_L": "toeUp"`). These labels describe the photographed orientation only. The wear labels still come from the YOLO export. Use a separate orientation manifest per input representation if orientations differ. Review the validation split for tuning and keep final evaluation shoes separate. Store the manifests and JSON reports locally outside Git.
 
 ```sh
-node scripts/evaluate-outsole.mjs --yolo "$DATASET_DIR" \
+node scripts/outsole/evaluate-outsole.mjs --yolo "$DATASET_DIR" \
   --conditional-orientation --orientation-labels "$TEST_LABELS" > /tmp/orientation-export.json
-node scripts/evaluate-outsole.mjs --yolo "$DATASET_DIR" --crops "$CROPS_DIR" \
+node scripts/outsole/evaluate-outsole.mjs --yolo "$DATASET_DIR" --crops "$CROPS_DIR" \
   --conditional-orientation --orientation-labels "$TEST_LABELS" \
   --include-truncated --include-edge-crops > /tmp/orientation-crops.json
-node scripts/evaluate-outsole.mjs --conditional-orientation > /tmp/orientation-smoke.json
+node scripts/outsole/evaluate-outsole.mjs --conditional-orientation > /tmp/orientation-smoke.json
 ```
 
 The test includes 38 photos from 21 shoe groups. The visual review identified 33 toe-up photos, four toe-down photos and one sideways photo in each representation. For each of the 37 vertical photos, the comparison uses the original and a lossless 180° variant so that every shoe-side appears once in each physical orientation. The sideways photo and its rotated counterpart are reported separately. Each invalid image also appears in both directions.
@@ -103,9 +105,9 @@ The candidate abstained on all test photos and variants. The candidate also abst
 Replay the upright inward-wear cases using the visual orientation manifest from the conditional experiment. The existing YOLO annotations supply the wear label. This offline report exposes both scales' top score per class and the current scorer's per-view decision. It intentionally skips the historical comparison. Run it once with source crops and again without `--crops` to compare the corresponding YOLO images. Keep the per-image JSON and review notes outside Git.
 
 ```sh
-node scripts/evaluate-outsole.mjs --yolo "$DATASET_DIR" --crops "$CROPS_DIR" \
+node scripts/outsole/evaluate-outsole.mjs --yolo "$DATASET_DIR" --crops "$CROPS_DIR" \
   --trace-inside --orientation-labels "$TEST_LABELS" > /tmp/inward-source-crops.json
-node scripts/evaluate-outsole.mjs --yolo "$DATASET_DIR" \
+node scripts/outsole/evaluate-outsole.mjs --yolo "$DATASET_DIR" \
   --trace-inside --orientation-labels "$TEST_LABELS" > /tmp/inward-yolo-export.json
 ```
 
@@ -135,12 +137,12 @@ Three overlapping shoe IDs were excluded. Training samples one existing variant 
 This experiment fine-tunes the detection head from the existing `best-v4.pt` checkpoint for four epochs. Training uses 384 px inputs. The export uses the app's existing 768 px FP32 input, one image per call, 300 detections, and the original class order. The recorded run used Apple MPS locally. The training script also supports CUDA for a Colab runtime. Keep the photos, checkpoints, and per-image reports outside Git.
 
 ```sh
-python scripts/prepare-outsole-retraining.py --yolo "$DATASET_DIR" --crops "$CROPS_DIR" \
+python scripts/outsole/prepare-outsole-retraining.py --yolo "$DATASET_DIR" --crops "$CROPS_DIR" \
   --output "$EXPERIMENT/dataset"
 python -m pip install 'ultralytics==8.4.72' 'onnx>=1.16,<2'
-python scripts/train-outsole-candidate.py --data "$EXPERIMENT/dataset/data.yaml" \
+python scripts/outsole/train-outsole-candidate.py --data "$EXPERIMENT/dataset/data.yaml" \
   --checkpoint "$STARTING_CHECKPOINT" --output "$EXPERIMENT/candidate"
-node scripts/compare-outsole-weights.mjs --baseline models/best.onnx \
+node scripts/outsole/compare-outsole-weights.mjs --baseline models/best.onnx \
   --candidate "$EXPERIMENT/candidate/candidate.onnx" --yolo "$DATASET_DIR" --crops "$CROPS_DIR" \
   --extra "$EXPERIMENT/dataset/extra-crops.json" --output "$EXPERIMENT/comparison"
 ```
@@ -185,10 +187,10 @@ The check runs on the existing two model outputs. It looks for two detections th
 For development, 48 source crops from training-only shoe groups provided 64 examples with one fifth removed from either end and 32 with about half removed. Replaying both rules on the same detections reduced edge-crop false acceptance from 23/64 to 16/64. Accepted complete photos remained 34/48 and half-crop false acceptance remained 1/32. The regression photos below are from different shoe groups, and the first regression run informed the small-overhang tolerance.
 
 ```sh
-node scripts/evaluate-outsole.mjs --yolo "$DATASET_DIR" --crops "$CROPS_DIR" \
+node scripts/outsole/evaluate-outsole.mjs --yolo "$DATASET_DIR" --crops "$CROPS_DIR" \
   --benchmark-weights --compare-clipping ba1ba06 --include-truncated --include-edge-crops
-node scripts/evaluate-outsole.mjs --yolo "$DATASET_DIR" --benchmark-weights --compare-clipping ba1ba06
-node scripts/evaluate-outsole.mjs --benchmark-weights --compare-clipping ba1ba06
+node scripts/outsole/evaluate-outsole.mjs --yolo "$DATASET_DIR" --benchmark-weights --compare-clipping ba1ba06
+node scripts/outsole/evaluate-outsole.mjs --benchmark-weights --compare-clipping ba1ba06
 ```
 
 | Regression measure | Previous rule | New rule |
@@ -214,12 +216,12 @@ The new check uses the original photo pixels after EXIF orientation, excluding m
 Initial settings were explored on the existing training-only shoe groups. The first pixel rule triggered four additional retakes in the YOLO regression export, including true no-wear photos. A white-padding check and a bound on the flank sample removed those regressions. Because these cases informed the final rule, the regression set shows replay behavior. The separately checked validation crops below were not used to choose the final rule.
 
 ```sh
-node scripts/evaluate-outsole.mjs --yolo "$DATASET_DIR" --crops "$CROPS_DIR" \
+node scripts/outsole/evaluate-outsole.mjs --yolo "$DATASET_DIR" --crops "$CROPS_DIR" \
   --benchmark-weights --compare-clipping e4f6482 --include-truncated --include-edge-crops
-node scripts/evaluate-outsole.mjs --yolo "$DATASET_DIR" --benchmark-weights --compare-clipping e4f6482
-node scripts/evaluate-outsole.mjs --yolo "$DATASET_DIR" --crops "$CROPS_DIR" --split tuning \
+node scripts/outsole/evaluate-outsole.mjs --yolo "$DATASET_DIR" --benchmark-weights --compare-clipping e4f6482
+node scripts/outsole/evaluate-outsole.mjs --yolo "$DATASET_DIR" --crops "$CROPS_DIR" --split tuning \
   --benchmark-weights --compare-clipping e4f6482 --include-truncated --include-edge-crops
-node scripts/evaluate-outsole.mjs --benchmark-weights --compare-clipping e4f6482
+node scripts/outsole/evaluate-outsole.mjs --benchmark-weights --compare-clipping e4f6482
 ```
 
 | Measure | Prior rule | Pixel completeness check |
@@ -248,12 +250,12 @@ Run both current inference scales on one source crop per training shoe side. Kee
 
 ```sh
 python -m pip install Pillow
-PYTHONDONTWRITEBYTECODE=1 python scripts/prepare-outsole-wear-examples.py \
+PYTHONDONTWRITEBYTECODE=1 python scripts/outsole/prepare-outsole-wear-examples.py \
   --yolo "$DATASET_DIR" --crops "$CROPS_DIR" \
   --reserve "$SPLITS/regression.json" --reserve "$SPLITS/extra-crops.json" --output "$REVIEW_DIR"
-node scripts/evaluate-outsole.mjs --dataset "$REVIEW_DIR/training-probe.json" \
+node scripts/outsole/evaluate-outsole.mjs --dataset "$REVIEW_DIR/training-probe.json" \
   --benchmark-weights --trace-views > "$REVIEW_DIR/training-traces.json"
-python scripts/select-outsole-wear-examples.py --inventory "$REVIEW_DIR/inventory.json" \
+python scripts/outsole/select-outsole-wear-examples.py --inventory "$REVIEW_DIR/inventory.json" \
   --traces "$REVIEW_DIR/training-traces.json" --review "$REVIEW_DIR/review-holdback.json" \
   --output "$REVIEW_DIR/selection.json"
 ```
@@ -286,13 +288,13 @@ Prepare a new local experiment from the previous group-disjoint dataset, the rev
 The targeted dataset has 272 shoe groups and 542 shoe sides. Counts include repeated entries. The selection, holdback, and per-class sampling all changed together. Keep the exported checkpoint, source photos, manifests, and per-image predictions outside Git.
 
 ```sh
-python scripts/prepare-targeted-outsole-training.py \
+python scripts/outsole/prepare-targeted-outsole-training.py \
   --baseline "$PREVIOUS_EXPERIMENT/dataset" --export "$YOLO_EXPORT" \
   --inventory "$INVENTORY" --selection "$FINAL_SELECTION" --output "$EXPERIMENT/dataset"
-python scripts/train-outsole-candidate.py \
+python scripts/outsole/train-outsole-candidate.py \
   --data "$EXPERIMENT/dataset/data.yaml" --checkpoint "$DATA_ROOT/best-v4.pt" \
   --output "$EXPERIMENT/candidate"
-node scripts/compare-outsole-weights.mjs \
+node scripts/outsole/compare-outsole-weights.mjs \
   --baseline models/best.onnx --candidate "$EXPERIMENT/candidate/candidate.onnx" \
   --yolo "$YOLO_EXPORT" --crops "$DATA_ROOT/data_crop" \
   --extra "$PREVIOUS_EXPERIMENT/dataset/extra-crops.json" --output "$EXPERIMENT/comparison"
@@ -328,17 +330,17 @@ Keep the current model. Further work should measure toe and heel localization se
 Replay the current model and the targeted checkpoint on the same 38 original source crops, 26 synthetic edge crops, and 13 severely truncated crops. Keep the YOLO wear labels and deployed inference code unchanged. Review both outsole ends in the photos. Seven originals have an end close to a frame edge or partly obscured, so report those separately. The sole ends remain visible in the five no-wear regressions, even where the framing is tight at the sides. The six edge regressions genuinely lose a toe or heel.
 
 ```sh
-SHOEPLAN_ONNX_MODEL_PATH="$PWD/models/best.onnx" node scripts/evaluate-outsole.mjs \
+SHOEPLAN_ONNX_MODEL_PATH="$PWD/models/best.onnx" node scripts/outsole/evaluate-outsole.mjs \
   --yolo "$YOLO_EXPORT" --crops "$DATA_ROOT/data_crop" --benchmark-weights --trace-views \
   --include-truncated --include-edge-crops --review-images "$REVIEW_DIR/photos" > "$REVIEW_DIR/current.json"
-SHOEPLAN_ONNX_MODEL_PATH="$EXPERIMENT/candidate/candidate.onnx" node scripts/evaluate-outsole.mjs \
+SHOEPLAN_ONNX_MODEL_PATH="$EXPERIMENT/candidate/candidate.onnx" node scripts/outsole/evaluate-outsole.mjs \
   --yolo "$YOLO_EXPORT" --crops "$DATA_ROOT/data_crop" --benchmark-weights --trace-views \
   --include-truncated --include-edge-crops > "$REVIEW_DIR/candidate.json"
-node scripts/summarize-outsole-localization.mjs "$REVIEW_DIR/current.json" "$REVIEW_DIR/candidate.json" \
+node scripts/outsole/summarize-outsole-localization.mjs "$REVIEW_DIR/current.json" "$REVIEW_DIR/candidate.json" \
   > "$REVIEW_DIR/localization-summary.json"
 ```
 
-Create the local review directory before running the commands. The evaluator creates the photos subdirectory and writes numbered PNGs in report order. Keep photos and JSON reports outside Git. The [review fixture](../scripts/outsole-localization-review.json) records the 11 priority cases and the original photos excluded from the end-visibility comparison.
+Create the local review directory before running the commands. The evaluator creates the photos subdirectory and writes numbered PNGs in report order. Keep photos and JSON reports outside Git. The [review fixture](../scripts/outsole/outsole-localization-review.json) records the 11 priority cases and the original photos excluded from the end-visibility comparison.
 
 | Observation | Current | Targeted candidate |
 | --- | ---: | ---: |
@@ -388,7 +390,7 @@ Run each profile in recovery-only mode and with an independent edge veto. The ve
 
 ```sh
 for split in test tuning; do
-  SHOEPLAN_ONNX_MODEL_PATH="$PWD/models/best.onnx" node scripts/evaluate-outsole.mjs \
+  SHOEPLAN_ONNX_MODEL_PATH="$PWD/models/best.onnx" node scripts/outsole/evaluate-outsole.mjs \
     --yolo "$YOLO_EXPORT" --crops "$DATA_ROOT/data_crop" --split "$split" \
     --benchmark-weights --trace-views --compare-completeness \
     --include-truncated --include-edge-crops > "$REVIEW_DIR/$split.json"
@@ -421,11 +423,11 @@ Replay two policies for each silhouette variant. A confirmed cut downgrades any 
 
 ```sh
 for split in test tuning; do
-  SHOEPLAN_ONNX_MODEL_PATH="$PWD/models/best.onnx" node scripts/evaluate-outsole.mjs \
+  SHOEPLAN_ONNX_MODEL_PATH="$PWD/models/best.onnx" node scripts/outsole/evaluate-outsole.mjs \
     --yolo "$YOLO_EXPORT" --crops "$DATA_ROOT/data_crop" --split "$split" \
     --benchmark-weights --trace-views --include-truncated --include-edge-crops \
     --review-images "$REVIEW_DIR/$split-photos" > "$REVIEW_DIR/$split-current.json"
-  python scripts/evaluate-box-independent-outsole-visibility.py \
+  python scripts/outsole/evaluate-box-independent-outsole-visibility.py \
     --report "$REVIEW_DIR/$split-current.json" --photos "$REVIEW_DIR/$split-photos" \
     > "$REVIEW_DIR/$split-visibility.json"
 done
@@ -461,12 +463,12 @@ Only an already accepted outward or indeterminate result is eligible for reassig
 
 ```sh
 for split in tuning test; do
-  SHOEPLAN_ONNX_MODEL_PATH="$PWD/models/best.onnx" node scripts/evaluate-outsole.mjs \
+  SHOEPLAN_ONNX_MODEL_PATH="$PWD/models/best.onnx" node scripts/outsole/evaluate-outsole.mjs \
     --yolo "$YOLO_EXPORT" --crops "$DATA_ROOT/data_crop" --split "$split" \
     --benchmark-weights --trace-views --include-truncated --include-edge-crops \
     --review-images "$REVIEW_DIR/$split-photos" > "$REVIEW_DIR/$split-current.json"
 done
-python scripts/evaluate-inward-wear-classifier.py \
+python scripts/outsole/evaluate-inward-wear-classifier.py \
   --inventory "$TRAIN_INVENTORY" --holdback "$REVIEWED_SELECTION" \
   --tuning-report "$REVIEW_DIR/tuning-current.json" --tuning-photos "$REVIEW_DIR/tuning-photos" \
   --test-report "$REVIEW_DIR/test-current.json" --test-photos "$REVIEW_DIR/test-photos" \
