@@ -11,7 +11,6 @@ interface ShoeInsightsResponse {
   averageAccumulatedDistance: number;
   averageUsagePercent: number;
   distanceMode: string;
-  monthlyMileageMode: number;
   riskCounts: {
     caution: number;
     replace: number;
@@ -26,7 +25,6 @@ const emptyInsights: ShoeInsightsResponse = {
   averageAccumulatedDistance: 0,
   averageUsagePercent: 0,
   distanceMode: "데이터 없음",
-  monthlyMileageMode: 0,
   riskCounts: {
     caution: 0,
     replace: 0,
@@ -117,7 +115,7 @@ export default function ShoeInsights() {
             <div className="flex items-center gap-2">
               <ShieldCheck className="text-[#CBD5E1]" size={20} />
               <h3 className="text-base font-medium text-[#CBD5E1]">
-                Runner Average
+                러닝화 사용 요약
               </h3>
             </div>
 
@@ -127,10 +125,11 @@ export default function ShoeInsights() {
               </p>
             ) : (
               <div className="mt-5 grid grid-cols-3 gap-3">
-                <MetricBox label="교체 주의" value={`${warningPercent}%`} />
+                <MetricBox label="주의·교체 비율" value={`${warningPercent}%`} />
                 <MetricBox
-                  label="월 평균 마일리지"
-                  value={`${insights.monthlyMileageMode}km`}
+                  label="최다 구간"
+                  fullLabel="가장 많이 선택한 월간 거리 구간"
+                  value={insights.distanceMode}
                 />
                 <MetricBox
                   label="평균 사용률"
@@ -146,7 +145,7 @@ export default function ShoeInsights() {
             <div className="flex items-center gap-2">
               <TrendingUpDown className="text-[#CBD5E1]" size={20} />
               <h3 className="text-base font-medium text-[#CBD5E1]">
-                Shoe Risk
+                신발 수명 구간별 비율
               </h3>
             </div>
             <div className="mt-4 flex flex-col gap-2.5">
@@ -174,7 +173,7 @@ export default function ShoeInsights() {
             <div className="flex items-center gap-2">
               <BarChart3 className="text-[#CBD5E1]" size={20} />
               <h3 className="text-base font-medium text-[#CBD5E1]">
-                Running Type
+                러닝 유형별 러너 비율
               </h3>
             </div>
             <div className="mt-4 grid grid-cols-2 gap-2">
@@ -218,10 +217,12 @@ export default function ShoeInsights() {
   );
 }
 
-function MetricBox({ label, value }: { label: string; value: string }) {
+function MetricBox({ label, value, fullLabel }: { label: string; value: string; fullLabel?: string }) {
   return (
     <div className="rounded-2xl bg-[#1B242C] p-3">
-      <p className="text-[11px] text-[#94A3B8]">{label}</p>
+      <p title={fullLabel} className="text-[11px] text-[#94A3B8]">
+        {fullLabel ? <><span aria-hidden="true" className="whitespace-nowrap">{label}</span><span className="sr-only">{fullLabel}</span></> : label}
+      </p>
       <p className="mt-2 text-sm font-semibold text-[#CBD5E1]">{value}</p>
     </div>
   );
