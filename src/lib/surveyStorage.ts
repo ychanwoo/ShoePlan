@@ -11,6 +11,7 @@ export type SurveyData = {
   shoeModel?: string; // Step4
   shoeAge?: string; // Step5
   completed?: boolean;
+  surveyId?: string;
 };
 
 export const getSurveyData = (): SurveyData => {

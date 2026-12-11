@@ -56,7 +56,7 @@ function getDistanceMidpoint(distanceRange: string) {
 
 export async function GET() {
   try {
-    const optionalColumns = ["running_mix", "mileage_checkpoint"];
+    const optionalColumns = ["running_mix", "mileage_checkpoint", "shoe_mileage_reference_at"];
     let result = await supabase.from("user_profile").select([profileColumns, ...optionalColumns].join(","));
     while (result.error?.code === "42703") {
       const message = result.error.message;

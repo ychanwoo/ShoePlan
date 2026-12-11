@@ -24,6 +24,7 @@ export type ShoeProfile = {
   running_type?: string | null; running_mix?: unknown;
   shoe_age?: string | null; shoe_brand?: string | null; shoe_model?: string | null;
   updated_at?: string | null; created_at?: string | null;
+  active_shoe_id?: string | null; shoe_nickname?: string | null; shoe_mileage_reference_at?: string | null;
   accumulated_distance?: number | null; is_running?: boolean | null;
   mileage_checkpoint?: unknown;
 };
@@ -51,7 +52,8 @@ export function profileShoeData(profile: ShoeProfile): SessionShoeData {
     runningDistanceCustom: profile.running_distance_custom, runningType: profile.running_type,
     runningMix: parseRunningMix(profile.running_mix), shoeAge: profile.shoe_age,
     shoeBrand: profile.shoe_brand, shoeModel: profile.shoe_model,
-    updatedAt: profile.updated_at ?? profile.created_at, accumulatedDistance: profile.accumulated_distance,
+    updatedAt: profile.shoe_mileage_reference_at ?? profile.updated_at ?? profile.created_at,
+    accumulatedDistance: profile.accumulated_distance,
     isRunning: profile.is_running,
     mileageCheckpoint: readMileageCheckpoint(profile.mileage_checkpoint),
   };
