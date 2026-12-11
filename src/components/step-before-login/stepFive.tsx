@@ -39,7 +39,7 @@ export default function StepFivePage({ onNext, onPrev }: StepNavigationProps) {
       });
       return;
     }
-    setSurveyData({ shoeAge: selected, completed: true });
+    setSurveyData({ shoeAge: selected, completed: true, surveyId: crypto.randomUUID?.() });
     onNext();
     router.push("/steps/preview");
   };

@@ -23,7 +23,7 @@ function load(path, dependencies) {
       if (name === "node:crypto") return crypto;
       if (name === "next/server") return { NextResponse };
       if (name in dependencies) return dependencies[name];
-      if (["@/constants/selectModalOptions", "@/lib/shoeRegistration", "@/lib/legacyShoeLife",
+      if (["@/constants/selectModalOptions", "@/lib/shoeRegistration", "@/lib/userShoes", "@/lib/legacyShoeLife",
         "@/lib/surveyStorage", "@/utils/calculateShoeLife"].includes(name)) {
         return load(name.slice(2), dependencies);
       }

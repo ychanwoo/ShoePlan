@@ -2,6 +2,8 @@ import { getWebSession, privateResponseHeaders } from "@/lib/webAuth";
 import { NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
 import { isCatalogShoe, parseRunningMix, summarizeRunningMix } from "@/lib/shoeRegistration";
+import { isShoeId } from "@/lib/userShoes";
+import { randomUUID } from "node:crypto";
 import { distanceMap, initializeShoeMileage, monthMap, parseProfileTimestamp, profileShoeData, updateShoeMileage } from "@/utils/calculateShoeLife";
 
 const supabase = createClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.SUPABASE_SERVICE_ROLE_KEY!);
@@ -28,7 +30,8 @@ export async function POST(req: Request) {
     const existing = Boolean(lookup.data?.shoe_model);
     const conflict = () => reply({ status: "conflict", error: "저장된 신발 정보가 바뀌었어요. 새로고침한 뒤 다시 확인해 주세요." }, 409);
     if (applyToExisting !== undefined) {
-      if (!existing || applyToExisting?.updatedAt !== lookup.data.updated_at) return conflict();
+      if (!existing || applyToExisting?.updatedAt !== lookup.data.updated_at ||
+          (applyToExisting.shoeId !== undefined && applyToExisting.shoeId !== (lookup.data.active_shoe_id ?? null))) return conflict();
     } else if (existing) {
       return reply({ success: true, profile: lookup.data });
     }
@@ -65,6 +68,25 @@ export async function POST(req: Request) {
       is_running: sameShoe ? lookup.data.is_running : true,
       updated_at: new Date(Math.max(now, (parseProfileTimestamp(lookup.data?.updated_at) || 0) + 1)).toISOString(),
     };
+    if (applyToExisting !== undefined && !sameShoe) {
+      if (!lookup.data.active_shoe_id) {
+        return reply({ error: "추가 러닝화 등록을 준비 중이에요. 기존 러닝화는 보관됩니다." }, 503);
+      }
+      const added = await supabase.rpc("add_user_shoe", {
+        p_owner: oauthId,
+        p_shoe_id: isShoeId(draft.surveyId) ? draft.surveyId : randomUUID(),
+        p_shoe: data,
+        p_expected_active_shoe: lookup.data.active_shoe_id,
+        p_expected_updated_at: lookup.data.updated_at,
+        p_height: height,
+        p_weight: weight,
+      });
+      if (added.error) throw added.error;
+      if (!added.data) return conflict();
+      const profile = await supabase.from("user_profile").select("*").eq("oauth_id", oauthId).single();
+      if (profile.error) throw profile.error;
+      return reply({ success: true, profile: profile.data });
+    }
     const update = supabase.from("user_profile").update(data).eq("oauth_id", oauthId);
     const saved = applyToExisting !== undefined
       ? await (lookup.data.updated_at === null ? update.is("updated_at", null) : update.eq("updated_at", lookup.data.updated_at))

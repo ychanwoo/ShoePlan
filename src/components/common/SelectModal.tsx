@@ -11,7 +11,7 @@ function isDimmedBackdrop(event: PointerEvent<HTMLDialogElement>) {
 interface SelectModalProps {
   openKey: string;
   title?: string;
-  options: string[];
+  options: (string | { value: string; label: string; description?: string })[];
   value?: string;
   onSelect: (item: string) => void;
   onClose: () => void;
@@ -68,23 +68,28 @@ export function SelectModal({
 
       {/* List */}
       <div className="max-h-[min(45dvh,20rem)] overflow-y-auto p-1 space-y-2">
-        {options.map((item) => (
-          <button
-            key={item}
-            type="button"
-            aria-pressed={value === item}
-            onClick={() => onSelect(item)}
-            className={`w-full min-h-11 text-left px-4 py-3 rounded-xl transition-colors duration-150
-              ${
-                value === item
-                  ? "bg-white text-black"
-                  : "bg-[#1E293B] hover:bg-[#334155]"
-              }`}
-          >
-            {item}
-            {value === item && <span className="float-right" aria-hidden="true">✓</span>}
-          </button>
-        ))}
+        {options.map((option) => {
+          const item = typeof option === "string" ? { value: option, label: option } : option;
+          const selected = value === item.value;
+          return (
+            <button
+              key={item.value}
+              type="button"
+              aria-pressed={selected}
+              onClick={() => onSelect(item.value)}
+              className={`w-full min-h-11 text-left px-4 py-3 rounded-xl transition-colors duration-150
+                ${
+                    selected
+                    ? "bg-white text-black"
+                    : "bg-[#1E293B] hover:bg-[#334155]"
+                }`}
+            >
+              {selected && <span className="float-right ml-2" aria-hidden="true">✓</span>}
+              <span className="[overflow-wrap:anywhere]">{item.label}</span>
+              {item.description && <span className={`mt-0.5 block text-xs ${selected ? "text-slate-600" : "text-[#aebbc8]"}`}>{item.description}</span>}
+            </button>
+          );
+        })}
       </div>
 
       <button

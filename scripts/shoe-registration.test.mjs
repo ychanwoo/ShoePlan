@@ -1,9 +1,11 @@
 import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import ts from "typescript";
 
 function load(name, overrides = {}, cache = new Map()) {
+  if (name === "node:crypto") return { randomUUID };
   if (name in overrides) return overrides[name];
   if (cache.has(name)) return cache.get(name);
   const id = name.replace(/^@\//, "");
@@ -36,9 +38,9 @@ test("weights only the selected shoe's mileage share and preserves explicit zero
   assert.equal(life.calculateShoeLife({ ...shoe, accumulatedDistance: 0 }).usedDistance, 0);
 });
 
-function makeRoute(module, { initial, beforeWrite }) {
+function makeRoute(module, { initial, beforeWrite, rpc }) {
   let current = initial ? { ...initial } : null;
-  const supabase = { from() {
+  const supabase = { rpc, from() {
     let values, updatedAt, insert;
     return {
       select() { return this; },
@@ -46,6 +48,7 @@ function makeRoute(module, { initial, beforeWrite }) {
       is(key, value) { if (key === "updated_at") updatedAt = value; return this; },
       update(body) { values = body; return this; },
       upsert(body) { values = body; insert = true; return this; },
+      async single() { return this.maybeSingle(); },
       async maybeSingle() {
         if (values) {
           await beforeWrite?.();
@@ -111,14 +114,25 @@ test("repeating onboarding keeps the first saved shoe", async () => {
 });
 
 test("existing users can apply a completed survey only to the profile revision they confirmed", async () => {
-  const initial = { ...existing, shoe_brand: "New Balance", shoe_model: "FuelCell SC Elite" };
+  const shoeId = randomUUID();
+  const newShoeId = randomUUID();
+  const initial = { ...existing, active_shoe_id: shoeId, shoe_brand: "New Balance", shoe_model: "FuelCell SC Elite" };
   const route = makeRoute("@/app/api/syncSession/route", {
     initial,
+    rpc: async (name, args) => {
+      assert.equal(name, "add_user_shoe");
+      assert.equal(args.p_owner, "runner");
+      assert.equal(args.p_shoe_id, newShoeId);
+      assert.equal(args.p_expected_active_shoe, shoeId);
+      assert.equal(args.p_expected_updated_at, initial.updated_at);
+      route.change({ ...args.p_shoe, active_shoe_id: newShoeId });
+      return { data: newShoeId };
+    },
   });
   const survey = { height: 170, weight: 70, shoeBrand: "Nike", shoeModel: "Vaporfly", shoeAge: "1개월",
     runningDistance: "직접입력", runningDistanceCustom: "80", runningMix: { lsd: 90, tempo: 10 } };
-  const applyToExisting = { updatedAt: initial.updated_at };
-  const sessionData = JSON.stringify({ ...survey, completed: true });
+  const applyToExisting = { updatedAt: initial.updated_at, shoeId };
+  const sessionData = JSON.stringify({ ...survey, completed: true, surveyId: newShoeId });
   assert.equal((await route.post({ sessionData: JSON.stringify(survey), applyToExisting })).status, 400);
   assert.equal((await route.post({ sessionData })).status, 200);
   assert.equal((await route.post({ sessionData: JSON.stringify({ ...survey, completed: true, shoeModel: "무작위" }), applyToExisting })).status, 422);
@@ -128,6 +142,50 @@ test("existing users can apply a completed survey only to the profile revision t
   assert.equal(route.row().accumulated_distance, 80);
   assert.notEqual(route.row().updated_at, initial.updated_at);
   assert.equal((await route.post({ sessionData, applyToExisting })).status, 409);
+});
+
+test("Stats rejects a stale shoe selection and can add, change or clear a nickname", async () => {
+  const active = randomUUID();
+  const initial = { ...existing, active_shoe_id: active, shoe_nickname: null };
+  const route = makeRoute(stats, { initial });
+  assert.equal((await route.post({ nickname: "인터벌용", expectedShoeId: randomUUID() })).status, 409);
+  assert.equal((await route.post({ nickname: "x".repeat(33), expectedShoeId: active })).status, 422);
+  assert.deepEqual(route.row(), initial);
+  for (const [input, saved] of [[" 인터벌용 ", "인터벌용"], ["템포런", "템포런"], ["", null]]) {
+    assert.equal((await route.post({ nickname: input, expectedShoeId: active })).status, 200);
+    assert.equal(route.row().shoe_nickname, saved);
+    assert.equal(route.row().accumulated_distance, initial.accumulated_distance);
+  }
+});
+
+test("managed shoe requests use the authenticated owner and validate inputs before writing", async () => {
+  let session = null;
+  const calls = [];
+  const { POST } = load("@/app/api/user-shoes/route", {
+    "next/server": { NextResponse: Response },
+    "@/lib/surveyStorage": { getSurveyData: () => ({}) },
+    "@/lib/webAuth": { getWebSession: async () => session },
+    "@supabase/supabase-js": { createClient: () => ({
+      async rpc(name, data) {
+        calls.push({ name, data });
+        return { data: name === "add_user_shoe" ? data.p_shoe_id : false };
+      },
+    }) },
+  });
+  const send = (body) => POST(new Request("http://localhost/api/user-shoes", { method: "POST", body: JSON.stringify(body) }));
+  const shoeId = randomUUID();
+  assert.equal((await send({ action: "select", shoeId })).status, 401);
+  session = { oauthId: "real-owner" };
+  assert.equal((await send({ action: "select", shoeId, oauthId: "other-owner" })).status, 404);
+  assert.equal(calls[0].data.p_owner, "real-owner");
+  const shoe = { action: "add", shoeId, brand: "Nike", model: "Vaporfly", nickname: "대회용",
+    shoeAge: "3개월", distance: "직접입력", distanceCustom: "30", runningMix: { tempo: 100 } };
+  assert.equal((await send({ ...shoe, runningMix: { tempo: 99 } })).status, 422);
+  assert.equal(calls.length, 1);
+  assert.equal((await send(shoe)).status, 201);
+  assert.equal(calls[1].data.p_owner, "real-owner");
+  assert.equal(calls[1].data.p_shoe.accumulated_distance, 90);
+  assert.deepEqual(calls[1].data.p_shoe.running_mix, { tempo: 100 });
 });
 
 test("the first registration requires a complete survey even if a draft already includes a shoe and age", async () => {

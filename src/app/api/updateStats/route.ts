@@ -3,6 +3,7 @@ import { createClient } from "@supabase/supabase-js";
 import { getWebSession, privateResponseHeaders } from "@/lib/webAuth";
 
 import { isCatalogShoe, parseRunningMix, summarizeRunningMix } from "@/lib/shoeRegistration";
+import { readShoeNickname } from "@/lib/userShoes";
 import { distanceMap, initializeShoeMileage, parseProfileTimestamp, profileShoeData, updateShoeMileage } from "@/utils/calculateShoeLife";
 
 const supabase = createClient(
@@ -45,11 +46,18 @@ export async function POST(req: Request) {
       .select("*").eq("oauth_id", oauthId).maybeSingle();
     if (lookupError) throw lookupError;
     if (!old) return reply({ error: "먼저 러닝화 설문을 완료해 주세요." }, 404);
-    if (body.expectedUpdatedAt !== undefined && body.expectedUpdatedAt !== old.updated_at) {
+    if ((body.expectedUpdatedAt !== undefined && body.expectedUpdatedAt !== old.updated_at) ||
+        (body.expectedShoeId !== undefined && body.expectedShoeId !== (old.active_shoe_id ?? null))) {
       return reply({ error: "다른 곳에서 신발 정보가 변경됐어요. 새로고침한 뒤 다시 시도해 주세요." }, 409);
     }
 
     const data: Record<string, unknown> = {};
+    if (body.nickname !== undefined) {
+      const nickname = readShoeNickname(body.nickname);
+      if (nickname === undefined) return reply({ field: "shoe", error: "별칭은 32자 이내로 입력해 주세요." }, 422);
+      if (!old.active_shoe_id) return reply({ field: "shoe", error: "별칭을 지정할 러닝화가 없어요." }, 409);
+      data.shoe_nickname = nickname;
+    }
     const identityProvided = body.brand !== undefined || body.model !== undefined;
     if (identityProvided && !isCatalogShoe(body.brand, body.model)) return reply({ field: "shoe", error: "목록에서 브랜드와 모델을 선택해 주세요." }, 422);
     const replacing = body.replaceShoe === true;
@@ -88,7 +96,8 @@ export async function POST(req: Request) {
       Object.assign(data, updateShoeMileage(profileShoeData(old), profileShoeData({ ...old, ...data }), now));
     }
     data.updated_at = new Date(Math.max(now, (parseProfileTimestamp(old.updated_at) || 0) + 1)).toISOString();
-    const query = supabase.from("user_profile").update(data).eq("oauth_id", oauthId);
+    const update = supabase.from("user_profile").update(data).eq("oauth_id", oauthId);
+    const query = old.active_shoe_id ? update.eq("active_shoe_id", old.active_shoe_id) : update;
     const result = await (old.updated_at == null ? query.is("updated_at", null) : query.eq("updated_at", old.updated_at))
       .select("*").maybeSingle();
     if (result.error) throw result.error;
