@@ -1,6 +1,5 @@
 "use client";
 
-import BrandLogo from "@/components/common/BrandLogo";
 import { WheelEvent, useEffect, useRef, useState } from "react";
 import Picker from "react-mobile-picker";
 import { StepNavigationProps } from "@/types/StepNavigationProps";
@@ -34,6 +33,7 @@ export default function StepOnePage({ onNext }: StepNavigationProps) {
       });
       return;
     }
+    setSurveyData(value);
     onNext();
   };
 
@@ -84,17 +84,7 @@ export default function StepOnePage({ onNext }: StepNavigationProps) {
 
   return (
     <>
-      {/* 상단 로고 이미지 */}
-      <div>
-        <BrandLogo size={100} className="ml-3" />
-      </div>
 
-      {/* Process */}
-      <div className="text-[#CBD5E1] flex gap-x-5 text-xl ml-7 mt-5 mb-10">
-        <h2>Process</h2>
-        <div aria-hidden="true">●○○○○</div>
-        <span className="sr-only">1단계 / 총 5단계</span>
-      </div>
 
       {/* Height / Weight 설명 */}
       <div className="text-[#CBD5E1] ml-7">
@@ -145,8 +135,10 @@ export default function StepOnePage({ onNext }: StepNavigationProps) {
 
       {/* Bottom Sheet + Picker */}
       {open && (
-        <div className="fixed inset-0 bg-black/50 text-[#CBD5E1] flex items-end z-50 max-w-110 mx-auto overscroll-none">
-          <div className="w-full bg-[#27323A] rounded-t-2xl p-6">
+        <div className="shoeplan-sheet-overlay fixed inset-0 z-50 mx-auto flex items-end overscroll-none text-[#CBD5E1]">
+          <button type="button" aria-label="선택창 닫기" tabIndex={-1} className="absolute inset-0"
+            onClick={() => setOpen(null)} />
+          <div className="relative w-full bg-[#27323A] rounded-t-2xl p-6">
             <div onWheel={(event) => handlePickerWheel(event, open)}>
               <Picker
                 value={{ [open]: value[open] }}

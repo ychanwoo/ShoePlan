@@ -3,6 +3,8 @@ import Image from "next/image";
 import BrandLogo from "@/components/common/BrandLogo";
 import MainBtn from "@/components/button/MainBtn";
 import { calculateShoeLife } from "@/utils/calculateShoeLife";
+import { getSurveyData } from "@/lib/surveyStorage";
+import Link from "next/link";
 import { useEffect, useState } from "react";
 
 // * preview 이미지에 사용할 신발 리스트 (이미지 파일명)
@@ -18,7 +20,6 @@ const shoes = [
   "adidas-boston",
   "adidas-adios-pro-3",
   "adidas-evo-sl",
-  "adidas-adios-pro-4",
   "adidas-supernova-rise",
 
   // Puma
@@ -30,13 +31,11 @@ const shoes = [
   // New Balance
   "nb-freshfoam",
   "nb-sc-trainer",
-  "nb-rebel",
   "nb-sc-elite",
   "nb-sc-pacer",
 
   // Asics
   "asics-kayano",
-  "asics-novablast",
   "asics-superblast",
   "asics-magicspeed",
   "asics-metaspeed",
@@ -69,6 +68,8 @@ const shoes = [
 ];
 
 export default function PreviewPage() {
+  const [shoeName, setShoeName] = useState("");
+  const [loaded, setLoaded] = useState(false);
   const [randomShoe, setRandomShoe] = useState<string | null>(null);
   const [shoeLife, setShoeLife] = useState<ReturnType<
     typeof calculateShoeLife
@@ -76,12 +77,15 @@ export default function PreviewPage() {
 
   useEffect(() => {
     // 계산된 ShoeLife가져오기
-    const result = calculateShoeLife();
-    setShoeLife(result);
+    const survey = getSurveyData();
+    setShoeLife(survey.completed === true ? calculateShoeLife(survey) : null);
+    const { shoeBrand, shoeModel } = survey;
+    setShoeName([shoeBrand, shoeModel].filter(Boolean).join(" · "));
+    setLoaded(true);
 
     // 이미지 sessionStorage에 저장
     const saved = sessionStorage.getItem("previewImage");
-    if (saved) {
+    if (saved && shoes.includes(saved)) {
       setRandomShoe(saved);
     } else {
       const random = shoes[Math.floor(Math.random() * shoes.length)];
@@ -90,7 +94,12 @@ export default function PreviewPage() {
     }
   }, []);
 
-  if (!randomShoe || !shoeLife) return null;
+  if (!loaded) return null;
+  if (!randomShoe || !shoeLife) return (
+    <main className="p-7 text-[#CBD5E1]">
+      <Link href="/steps" className="underline">러닝 설문 시작하기</Link>
+    </main>
+  );
 
   const isExceeded =
     shoeLife.remainingMonths === 0 && shoeLife.usagePercent === 0;
@@ -103,7 +112,8 @@ export default function PreviewPage() {
 
       <div className="px-4 pb-10 pt-10">
         <div className="text-center">
-          <p className="text-[#CBD5E1] text-2xl">현재 러닝화 상태</p>
+          <p className="text-[#CBD5E1] text-2xl">내 러닝화 수명 미리보기</p>
+          <p className="mt-2 break-words text-sm text-[#aebbc8]">{shoeName}</p>
         </div>
         <div className="mt-5 px-4 w-full max-w-[320px] mx-auto">
           <div
@@ -120,7 +130,7 @@ export default function PreviewPage() {
                 </span>
               ) : (
                 <>
-                  교체까지 약
+                  예상 남은 기간
                   <span className="text-[#8ad3ac] text-2xl font-bold px-1 tracking-tight mb-1">
                     {shoeLife?.remainingMonths}
                   </span>
@@ -131,16 +141,20 @@ export default function PreviewPage() {
           </div>
         </div>
 
+        <p className="mt-3 text-center text-sm text-[#aebbc8]">설문 기반 예상치 · 로그인 후 저장</p>
+
         <div className="mt-14 flex flex-col items-center px-4">
           <p className="text-[#CBD5E1] text-center mb-6">
-            당신의 러닝 스타일에 딱 맞는 러닝화 추천
+            러닝화 추천 미리보기
           </p>
 
           <div className="relative overflow-hidden w-45 aspect-square rounded-2xl mb-8">
             <Image
               src={`/preview-images/${randomShoe}.webp`}
-              alt="shoe-image"
+              alt=""
               fill
+              loading="eager"
+              sizes="180px"
               className="object-cover"
             />
             {/* Image blur */}
@@ -169,7 +183,7 @@ export default function PreviewPage() {
 
         {/* Login CTA */}
         <MainBtn href="/login" className="mx-auto mt-12">
-          3초 만에 시작하고 결과 보기 →
+          로그인하고 결과 보기 →
         </MainBtn>
       </div>
     </>

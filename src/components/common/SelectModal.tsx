@@ -1,6 +1,12 @@
 "use client";
 
-import { useEffect, useId, useRef } from "react";
+import { useEffect, useId, useRef, type PointerEvent } from "react";
+
+function isDimmedBackdrop(event: PointerEvent<HTMLDialogElement>) {
+  if (event.target !== event.currentTarget) return false;
+  const { left, right, top } = event.currentTarget.getBoundingClientRect();
+  return event.clientX >= left && event.clientX < right && event.clientY < top;
+}
 
 interface SelectModalProps {
   openKey: string;
@@ -20,6 +26,7 @@ export function SelectModal({
   onClose,
 }: SelectModalProps) {
   const dialog = useRef<HTMLDialogElement>(null);
+  const backdropPointer = useRef<number | null>(null);
   const titleId = useId();
 
   useEffect(() => {
@@ -40,6 +47,15 @@ export function SelectModal({
       ref={dialog}
       className="shoeplan-sheet text-[#CBD5E1]"
       aria-labelledby={titleId}
+      onPointerDown={(event) => {
+        backdropPointer.current = event.button === 0 && isDimmedBackdrop(event) ? event.pointerId : null;
+      }}
+      onPointerUp={(event) => {
+        const dismiss = backdropPointer.current === event.pointerId && isDimmedBackdrop(event);
+        backdropPointer.current = null;
+        if (dismiss) onClose();
+      }}
+      onPointerCancel={() => { backdropPointer.current = null; }}
       onCancel={(event) => {
         event.preventDefault();
         onClose();

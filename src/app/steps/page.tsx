@@ -4,6 +4,8 @@ import StepFourPage from "@/components/step-before-login/stepFour";
 import StepOnePage from "@/components/step-before-login/stepOne";
 import StepThreePage from "@/components/step-before-login/stepThree";
 import StepTwoPage from "@/components/step-before-login/stepTwo";
+import BrandLogo from "@/components/common/BrandLogo";
+import SurveyProgress from "@/components/common/SurveyProgress";
 import { useState } from "react";
 
 export default function StepsPage() {
@@ -14,6 +16,8 @@ export default function StepsPage() {
 
   return (
     <main className="shoeplan-onboarding">
+      <BrandLogo size={100} className="ml-3" />
+      <SurveyProgress label="러닝 설문" step={step} total={5} />
       {step === 1 && <StepOnePage onNext={next} onPrev={prev} />}
       {step === 2 && <StepTwoPage onNext={next} onPrev={prev} />}
       {step === 3 && <StepThreePage onNext={next} onPrev={prev} />}

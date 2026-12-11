@@ -1,159 +1,162 @@
 "use client";
 
 import { InfoIcon } from "lucide-react";
+import Link from "next/link";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { InfoPopover } from "@/components/homeTab/InfoPopover";
 import HeaderBar from "@/components/common/HeaderBar";
 import Loading from "@/components/common/Loading";
 import TabBar from "@/components/common/TabBar";
 import ShoeLifeProgress from "@/components/homeTab/ShoeLifeProgress";
-import {
-  calculateShoeLife,
-  ShoeLifeResult,
-  SessionShoeData,
-} from "@/utils/calculateShoeLife";
-import useSyncSessionToDB from "@/utils/useSyncSessionToDB";
-import { useEffect, useState } from "react";
+import { clearSurveyData, getSurveyData } from "@/lib/surveyStorage";
+import { isCatalogShoe } from "@/lib/shoeRegistration";
+import { calculateShoeLife, profileShoeData, type SessionShoeData, type ShoeProfile } from "@/utils/calculateShoeLife";
 
 export default function HomeClient() {
-  const [shoeLife, setShoeLife] = useState<ShoeLifeResult | null>(null);
-  const [oauthId, setOauthId] = useState<string | null>(null);
+  const [data, setData] = useState<SessionShoeData | null>(null);
   const [isLoading, setIsLoading] = useState(true);
-
-  // 신발 수명 계산
-  useEffect(() => {
-    const loadUserData = async () => {
-      setIsLoading(true);
-
-      try {
-        const response = await fetch("/api/me?view=profile");
-        const data = await response.json();
-
-        if (data.oauthId) {
-          setOauthId(data.oauthId);
-        }
-
-        const sessionResult = calculateShoeLife();
-
-        if (sessionResult) {
-          // 세션에 데이터가 있으면 그대로 사용
-          setShoeLife(sessionResult);
-        } else if (data.profile) {
-          // 세션엔 없지만 DB에 데이터가 있으면 계산해서 사용
-          const shoeData: SessionShoeData = {
-            height: data.profile.height,
-            weight: data.profile.weight,
-            runningDistance: data.profile.running_distance,
-            runningDistanceCustom: data.profile.running_distance_custom,
-            runningType: data.profile.running_type,
-            shoeAge: data.profile.shoe_age,
-            shoeBrand: data.profile.shoe_brand,
-            shoeModel: data.profile.shoe_model,
-            updatedAt: data.profile.updated_at || data.profile.created_at,
-            accumulatedDistance: data.profile.accumulated_distance || 0,
-          };
-          const result = calculateShoeLife(shoeData);
-          setShoeLife(result);
-        }
-      } catch (error) {
-        console.error("데이터 로드 실패:", error);
-      } finally {
-        setIsLoading(false);
-      }
-    };
-
-    loadUserData();
+  const [isSaving, setIsSaving] = useState(false);
+  const [problem, setProblem] = useState<{ status?: string; message: string } | null>(null);
+  const [surveyChange, setSurveyChange] = useState<{ label: string; sameShoe: boolean } | null>(null);
+  const draft = useRef<string | null>(null);
+  const applyToExisting = useRef<{ updatedAt: string | null } | null>(null);
+  const running = useRef(false);
+  const register = useCallback(async () => {
+    if (!draft.current || running.current) return;
+    running.current = true;
+    setIsSaving(true);
+    setProblem(null);
+    try {
+      const response = await fetch("/api/syncSession", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ sessionData: draft.current,
+          ...(applyToExisting.current ? { applyToExisting: applyToExisting.current } : {}),
+        }),
+      });
+      const result = await response.json();
+      if (response.ok && result.profile?.shoe_model) {
+        setData(profileShoeData(result.profile));
+        clearSurveyData();
+        draft.current = null;
+        applyToExisting.current = null;
+        setSurveyChange(null);
+      } else setProblem({ status: result.status, message: result.error || "등록을 마치지 못했어요. 다시 시도해 주세요." });
+    } catch {
+      setProblem({ status: "unavailable", message: "연결이 끊겼어요. 다시 시도해 주세요." });
+    } finally {
+      running.current = false;
+      setIsSaving(false);
+    }
   }, []);
 
-  useSyncSessionToDB(oauthId);
+  useEffect(() => {
+    const controller = new AbortController();
+    async function load() {
+      try {
+        const response = await fetch("/api/me?view=profile", { signal: controller.signal });
+        if (!response.ok) throw new Error("Could not load profile");
+        const result = await response.json() as { oauthId?: string; profile?: ShoeProfile };
+        if (controller.signal.aborted) return;
+        const survey = getSurveyData();
+        if (result.profile?.shoe_model) {
+          const profile = profileShoeData(result.profile);
+          setData(profile);
+          if (survey.completed === true && survey.shoeBrand && survey.shoeModel && survey.shoeAge) {
+            draft.current = JSON.stringify(survey);
+            applyToExisting.current = { updatedAt: result.profile.updated_at ?? null };
+            setSurveyChange({
+              label: `${survey.shoeBrand} · ${survey.shoeModel}`,
+              sameShoe: survey.shoeBrand === profile.shoeBrand && survey.shoeModel === profile.shoeModel,
+            });
+          }
+        } else if (result.oauthId) {
+          if (survey.completed === true && survey.shoeBrand && survey.shoeModel && survey.shoeAge) {
+            draft.current = JSON.stringify(survey);
+            setData(survey);
+            void register();
+          }
+        }
+      } catch {
+        if (!controller.signal.aborted) setProblem({ message: "신발 정보를 불러오지 못했어요. 새로고침해 주세요." });
+      } finally {
+        if (!controller.signal.aborted) setIsLoading(false);
+      }
+    }
+    void load();
+    return () => controller.abort();
+  }, [register]);
 
   if (isLoading) return <Loading />;
-
-  if (!shoeLife) return null;
-  const remainmingKm = Math.max(
-    0,
-    shoeLife.recommendedLife - shoeLife.usedDistance,
-  );
-  const remainingPercent = shoeLife.usagePercent;
-  let message = "";
-
-  if (remainingPercent >= 80) {
-    message = "아직 여유 있어요";
-  } else if (remainingPercent >= 50) {
-    message = "아직 사용하기 좋아요";
-  } else if (remainingPercent >= 30) {
-    message = "교체 시기 슬슬";
-  } else {
-    message = "새 신발 고민해볼 때";
-  }
+  const shoeLife = calculateShoeLife(data);
+  const pending = Boolean(draft.current);
+  const isPreview = pending && !surveyChange;
+  const remainingKm = shoeLife ? Math.max(0, shoeLife.recommendedLife - shoeLife.usedDistance) : 0;
 
   return (
     <>
-      <HeaderBar
-        title="Home"
-        action={<InfoPopover><InfoIcon className="w-5 h-5" /></InfoPopover>}
-      />
-
-      <div className="h-[calc(100vh-11vh)] overflow-y-auto pb-80">
-        <div className="flex flex-col items-center relative top-25">
-          <ShoeLifeProgress percentage={shoeLife?.usagePercent} />
-        </div>
-
-        <div className="text-[#CBD5E1] text-center relative top-40">
-          <p className="font-light">{message}</p>
-          <p className="text-2xl">
-            교체 권장 까지{" "}
-            <span className="text-[#1E7F4F] font-semibold">
-              {shoeLife.remainingMonths}개월
-            </span>{" "}
-            남음
-          </p>
-        </div>
-
-        <div className="relative top-55 px-5 w-full max-w-95 mx-auto">
-          <div className="flex flex-col gap-3">
-            {/* 총 권장 수명 */}
-            <div className="shoeplan-card flex items-center justify-between rounded-2xl bg-[#242E39] px-5 h-20">
-              <div className="flex items-center gap-2">
-                <div className="w-1.5 h-1.5 rounded-full bg-gray-500"></div>
-                <span className="text-[#94A3B8] text-sm font-medium tracking-wide">
-                  총 권장 수명
-                </span>
-              </div>
-
-              <div className="flex items-end gap-1">
-                <span className="text-white text-2xl font-bold tracking-tight tabular-nums">
-                  {shoeLife.recommendedLife}
-                </span>
-                <span className="text-[#94A3B8] text-sm font-bold mb-0.5">
-                  km
-                </span>
-              </div>
-            </div>
-
-            {/* 남은 주행 거리 */}
-            <div className="shoeplan-card flex items-center justify-between rounded-2xl bg-[#242E39] px-5 h-20 relative overflow-hidden">
-              <div className="absolute right-0 top-0 w-24 h-full bg-[#1E7F4F]/10 blur-xl" />
-
-              <div className="flex items-center gap-2 z-10">
-                <div className="w-1.5 h-1.5 rounded-full bg-[#1E7F4F]"></div>
-                <span className="text-sm font-medium tracking-wide text-emerald-100">
-                  남은 주행 거리
-                </span>
-              </div>
-
-              <div className="flex items-end gap-1 z-10">
-                <span className="text-2xl font-bold tracking-tight tabular-nums text-[#78c99e]">
-                  {remainmingKm}
-                </span>
-                <span className="text-sm font-bold mb-0.5 text-[#1E7F4F]">
-                  km
-                </span>
-              </div>
-            </div>
+      <HeaderBar title="Home" action={<InfoPopover><InfoIcon className="w-5 h-5" /></InfoPopover>} />
+      <main className="mx-auto w-full max-w-95 space-y-5 px-5 pt-8 pb-28 text-[#CBD5E1]">
+        {surveyChange && !isSaving && <section aria-label="완료한 러닝화 설문"
+          className="space-y-3 rounded-xl border border-white/15 bg-[#242E35] p-4 text-sm">
+          <div className="space-y-1">
+            <h2 className="font-semibold text-white [overflow-wrap:anywhere]">{surveyChange.label}</h2>
+            <p className="leading-relaxed text-[#CBD5E1]">{surveyChange.sameShoe
+              ? "누적 거리를 유지하면서 설문의 체중, 월간 거리, 러닝 비중을 반영해요."
+              : "이 신발로 변경하면 설문의 월간 거리와 사용 기간으로 새 누적 거리를 계산해요."}</p>
           </div>
-        </div>
-      </div>
-
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+            {!problem && <button type="button" onClick={() => void register()}
+              className="min-h-11 rounded-xl bg-[#1E7F4F] px-4 font-medium text-white">
+              {surveyChange.sameShoe ? "설문 설정 적용" : "이 신발로 변경"}
+            </button>}
+            <button type="button" className="min-h-11 underline underline-offset-4" onClick={() => {
+              clearSurveyData();
+              draft.current = null;
+              applyToExisting.current = null;
+              setProblem(null);
+              setSurveyChange(null);
+            }}>{surveyChange.sameShoe ? "기존 설정 유지" : "기존 신발 유지"}</button>
+          </div>
+        </section>}
+        {problem && <div className="space-y-3 rounded-xl border border-white/15 bg-[#242E35] p-4">
+          <p role="alert" className="text-sm leading-relaxed text-[#CBD5E1]">{problem.message}</p>
+          {pending && <div className="flex flex-wrap gap-3 text-sm">
+            <Link href="/steps" className="underline underline-offset-4">입력 수정</Link>
+            {(!problem.status || problem.status === "unavailable") &&
+              <button type="button" className="underline underline-offset-4" onClick={() => void register()}>다시 시도</button>}
+          </div>}
+        </div>}
+        {shoeLife && data ? <>
+          <div className="text-center">
+            <p className="text-xs text-[#aebbc8]">{data.shoeBrand}</p>
+            <h1 className="mt-1 break-words text-xl font-semibold text-white">{data.shoeModel}</h1>
+            {!pending && <Link href="/stats" className="mt-1 inline-flex min-h-11 items-center text-xs text-[#9ee0b9] underline underline-offset-4">
+              신발 정보 수정
+            </Link>}
+          </div>
+          <div className="flex flex-col items-center"><ShoeLifeProgress percentage={shoeLife.usagePercent} /></div>
+          <p className="text-center text-sm">
+            {remainingKm === 0 ? "예상 사용 거리에 도달했어요"
+              : shoeLife.remainingMonths ? `예상 남은 기간 약 ${shoeLife.remainingMonths}개월` : "월간 거리를 입력하면 남은 기간을 볼 수 있어요"}
+          </p>
+          <dl className="shoeplan-card divide-y divide-white/10 rounded-2xl bg-[#242E39] px-5">
+            <div className="flex items-center justify-between gap-3 py-4">
+              <dt className="text-sm">남은 주행 거리</dt><dd className="text-right text-2xl font-semibold tabular-nums text-[#9ee0b9]">{remainingKm} <span className="text-sm">km</span></dd>
+            </div>
+            <div className="flex items-center justify-between gap-3 py-4">
+              <dt className="text-sm">개인 예상 수명</dt><dd className="text-right font-semibold tabular-nums text-white">{shoeLife.recommendedLife} km</dd>
+            </div>
+            <div className="space-y-1 py-3 text-xs leading-relaxed text-[#aebbc8]">
+              <dt>{isPreview ? "설문 기반 임시 예상치" : isCatalogShoe(data.shoeBrand, data.shoeModel) ? "모델 기준 · 러닝 습관 반영" : "일반 추정치 · 러닝 습관 반영"}</dt>
+              {isSaving && <dd role="status" className="flex items-center gap-2 pt-1">
+                <span aria-hidden="true" className="size-3 shrink-0 rounded-full border-2 border-[#78c99e]/35 border-t-[#78c99e] motion-safe:animate-spin" />
+                러닝화 정보를 저장하고 있어요…
+              </dd>}
+            </div>
+          </dl>
+        </> : <p className="text-sm">등록된 러닝화가 없어요.</p>}
+        {!shoeLife && !pending && !problem && <Link href="/steps" className="text-sm text-[#9ee0b9] underline">러닝화 등록하기</Link>}
+      </main>
       <TabBar />
     </>
   );
