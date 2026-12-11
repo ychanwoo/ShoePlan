@@ -30,8 +30,20 @@ yarn-debug.log*
 yarn-error.log*
 .pnpm-debug.log*
 
-# env files (can opt-in for committing if needed)
+# Local configuration
 .env*
+!/.env.example
+
+# Python tooling
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.venv/
+venv/
+
+# Supabase CLI state
+/supabase/.temp/
+/supabase/.branches/
 
 # vercel
 .vercel

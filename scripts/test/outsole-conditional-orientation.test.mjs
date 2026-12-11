@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import sharp from "sharp";
-import { correctOutsoleOrientation, detectOutsoleOrientation } from "./outsole-conditional-orientation.mjs";
-import { rotateOutsolePhoto } from "./outsole-orientation.mjs";
+import { correctOutsoleOrientation, detectOutsoleOrientation } from "../outsole/outsole-conditional-orientation.mjs";
+import { rotateOutsolePhoto } from "../outsole/outsole-orientation.mjs";
 
 async function photo(path) {
   const svg = Buffer.from(`<svg width="80" height="142" xmlns="http://www.w3.org/2000/svg">
