@@ -34,7 +34,7 @@ export default function RunningMixFields({ value, onChange, error, disabled }: {
   return (
     <fieldset disabled={disabled} aria-describedby={error ? id : undefined} className="space-y-4">
       <legend className="mb-2 font-medium text-[#CBD5E1]">이 러닝화로 어떤 러닝을 하나요?</legend>
-      <p className="text-sm leading-relaxed text-[#aebbc8]">이 신발로 하는 러닝을 모두 골라 주세요. 다른 신발로 하는 훈련은 제외해 주세요.</p>
+      <p className="break-keep text-sm leading-relaxed text-[#aebbc8]">이 신발로 하는 러닝을 모두 골라 주세요. 다른 신발로 하는 훈련은 제외해 주세요.</p>
       <div className="grid grid-cols-2 gap-2">
         {runningTypes.map(({ id, label }) => (
           <button key={id} type="button" aria-pressed={Object.hasOwn(value, id)} onClick={() => toggle(id)}
