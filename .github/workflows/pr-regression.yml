@@ -30,7 +30,7 @@ jobs:
       - run: npm ci
       - name: Run JavaScript tests
         if: matrix.check == 'JavaScript Tests'
-        run: node --test scripts/*.test.mjs
+        run: npm test
       - name: Run ESLint
         if: matrix.check == 'Lint'
         run: npm run lint

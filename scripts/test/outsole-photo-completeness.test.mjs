@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { compareOutsoleCompleteness, inspectOutsoleEnds } from "./outsole-photo-completeness.mjs";
+import { compareOutsoleCompleteness, inspectOutsoleEnds } from "../outsole/outsole-photo-completeness.mjs";
 
 const grid = { width: 90, height: 144 };
 const box = { left: 0.25, right: 0.75, top: 0.01, bottom: 0.98 };

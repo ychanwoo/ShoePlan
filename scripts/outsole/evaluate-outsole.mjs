@@ -13,7 +13,7 @@ import { correctOutsoleOrientation, detectOutsoleOrientation } from "./outsole-c
 import { traceOutsoleLocalization, traceOutsolePair, traceOutsoleView } from "./outsole-decision-trace.mjs";
 import { compareOutsoleCompleteness } from "./outsole-photo-completeness.mjs";
 
-const repo = fileURLToPath(new URL("..", import.meta.url));
+const repo = fileURLToPath(new URL("../../", import.meta.url));
 const require = createRequire(import.meta.url);
 
 function loadModule(name, cache, baseline, extraExports = "") {

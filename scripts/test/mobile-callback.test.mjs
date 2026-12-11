@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import vm from "node:vm";
 import ts from "typescript";
-function compile(name) { return ts.transpileModule(readFileSync(new URL(`../src/lib/${name}.ts`, import.meta.url),"utf8"), {compilerOptions:{module:ts.ModuleKind.CommonJS}}).outputText; }
+function compile(name) { return ts.transpileModule(readFileSync(new URL(`../../src/lib/${name}.ts`, import.meta.url),"utf8"), {compilerOptions:{module:ts.ModuleKind.CommonJS}}).outputText; }
 const stateContext = {exports:{},URL};
 vm.runInNewContext(compile("mobileState"),stateContext);
 const stateLib=stateContext.exports;

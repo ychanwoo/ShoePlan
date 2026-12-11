@@ -7,7 +7,7 @@ import ts from "typescript";
 
 const require = createRequire(import.meta.url);
 function load(name, dependencies = {}) {
-  const source = readFileSync(new URL(`../src/lib/${name}.ts`, import.meta.url), "utf8");
+  const source = readFileSync(new URL(`../../src/lib/${name}.ts`, import.meta.url), "utf8");
   const { outputText } = ts.transpileModule(source, {
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, esModuleInterop: true },
   });

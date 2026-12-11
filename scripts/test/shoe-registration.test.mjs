@@ -9,7 +9,7 @@ function load(name, overrides = {}, cache = new Map()) {
   if (name in overrides) return overrides[name];
   if (cache.has(name)) return cache.get(name);
   const id = name.replace(/^@\//, "");
-  const source = readFileSync(new URL(`../src/${id}.ts`, import.meta.url), "utf8");
+  const source = readFileSync(new URL(`../../src/${id}.ts`, import.meta.url), "utf8");
   const { outputText } = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS } });
   const exports = {};
   cache.set(name, exports);

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import sharp from "sharp";
-import { compareRotation, rotateOutsolePhoto, summarizeSwappedSlots } from "./outsole-orientation.mjs";
+import { compareRotation, rotateOutsolePhoto, summarizeSwappedSlots } from "../outsole/outsole-orientation.mjs";
 
 test("180-degree rotation preserves dimensions after EXIF orientation and reverses the visible pixels", async () => {
   const photo = await sharp(Buffer.from([20, 50, 90, 130, 180, 230]), {

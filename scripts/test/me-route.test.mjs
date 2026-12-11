@@ -6,7 +6,7 @@ import vm from "node:vm";
 import ts from "typescript";
 
 const route = ts.transpileModule(
-  readFileSync(new URL("../src/app/api/me/route.ts", import.meta.url), "utf8"),
+  readFileSync(new URL("../../src/app/api/me/route.ts", import.meta.url), "utf8"),
   { compilerOptions: { module: ts.ModuleKind.CommonJS } },
 ).outputText;
 

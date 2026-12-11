@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { traceOutsoleLocalization, traceOutsolePair, traceOutsoleView } from "./outsole-decision-trace.mjs";
+import { traceOutsoleLocalization, traceOutsolePair, traceOutsoleView } from "../outsole/outsole-decision-trace.mjs";
 
 const bounds = { left: 90, top: 0, width: 320, height: 768 };
 const decision = {

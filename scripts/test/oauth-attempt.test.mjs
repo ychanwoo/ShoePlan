@@ -4,7 +4,7 @@ import { test } from "node:test";
 import vm from "node:vm";
 import ts from "typescript";
 import { webcrypto } from "node:crypto";
-const compiled = ts.transpileModule(readFileSync(new URL("../src/lib/oauthAttempt.ts", import.meta.url), "utf8"), { compilerOptions: { module: ts.ModuleKind.CommonJS } }).outputText;
+const compiled = ts.transpileModule(readFileSync(new URL("../../src/lib/oauthAttempt.ts", import.meta.url), "utf8"), { compilerOptions: { module: ts.ModuleKind.CommonJS } }).outputText;
 function load(fetch, storage = new Map()) {
   const context = { exports: {}, fetch, AbortController, setTimeout, clearTimeout, URLSearchParams, TextEncoder, Uint8Array, crypto: webcrypto, sessionStorage: { getItem: k => storage.get(k), setItem: (k,v) => storage.set(k,v) } };
   vm.runInNewContext(compiled, context);
