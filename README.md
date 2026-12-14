@@ -2,7 +2,7 @@
 
 러닝화를 번갈아 신을 때, 각 신발로 얼마나 달렸고 앞으로 얼마나 더 신을 수 있을까요? ShoePlan은 켤레별 러닝 습관으로 남은 주행거리를 추정하고, 양쪽 밑창 사진으로 마모 상태를 비교합니다.
 
-[서비스 열기](https://shoeplan.vercel.app) · [러닝화 관리](#러닝화-관리) · [아웃솔 분석](#아웃솔-분석) · [로컬 실행](#로컬-실행)
+[서비스 열기](https://shoeplan.vercel.app) · [프로젝트 소개서](https://docs.google.com/document/d/1GKImuZzJKUhg-X0jxELGsQJ0qP3JqG6CqPvXV84yc1Q/edit?tab=t.0) · [러닝화 관리](#러닝화-관리) · [아웃솔 분석](#아웃솔-분석) · [트러블슈팅](#주요-트러블슈팅) · [로컬 실행](#로컬-실행)
 
 <p align="center">
   <a href="docs/demo/home.png"><img src="docs/demo/home.png" width="300" alt="홈에서 이지런용 Novablast의 남은 수명 65%, 남은 거리 454 km, 개인 예상 수명 700 km를 보여주는 화면" /></a>
@@ -77,7 +77,9 @@
 
 **신뢰도**는 모델이 사진 속 마모 패턴에 매긴 점수입니다. 촬영 각도와 조명에 따라 달라질 수 있습니다. 판별 불가는 모델의 분류 중 하나이며, 재촬영 안내는 사진을 다시 받아야 할 때 표시됩니다.
 
-기존 사진으로 진행한 회귀 검사에서 정상 사진 38장 중 18장이 기존 라벨과 일치했고 12장은 재촬영으로 분류됐습니다. 끝부분을 잘라 만든 26장은 모두 재촬영으로 걸러냈습니다. 특히 과회내는 10장 중 2장만 일치해, 결과는 밑창 상태를 살펴볼 때 참고용으로 활용합니다.
+원본에서 밑창을 잘라낸 정상 사진 38장으로 회귀 검사한 결과, 18장이 기존 라벨과 일치했고 12장은 재촬영 대상이었습니다. 특히 과회내는 10장 중 2장만 일치해 밑창 상태를 살펴볼 때 참고용으로 활용합니다.
+
+끝부분을 잘라 만든 사진은 회귀 세트에서 26장 모두 걸러냈지만, 별도 검증 세트에서는 20장 중 5장이 통과했습니다. 두 세트는 평가 목적이 달라 결과를 따로 기록했습니다.
 
 [클래스별 평가와 실험 기록](docs/outsole-analysis-evaluation.md#inward-wear-classification-on-complete-outsole-photos)
 
@@ -93,6 +95,30 @@
 
 ## 서비스 구조와 기술 스택
 
+```mermaid
+flowchart TB
+    Runner["러너"] --> Web
+    subgraph Vercel
+        Web["Next.js 웹"] --> API["Next.js API"]
+    end
+    API <-->|OAuth| OAuth["Google · 카카오 · 네이버"]
+    subgraph Supabase
+        DB[("PostgreSQL")]
+        Photos["비공개 Storage"]
+    end
+    API <-->|세션 · 기록| DB
+    API <-->|저장 · 서명| Photos
+    Web -->|사진 조회| Photos
+    subgraph Render
+        Model["FastAPI"] --> Runtime["ONNX Runtime · YOLO26s"]
+    end
+    API <-->|RGB · 예측값| Model
+    PR["Pull Request"] -.-> CI["GitHub Actions"]
+    CI -.-> Checks["테스트 · 린트 · 빌드"]
+```
+
+실선은 서비스 요청 경로, 점선은 PR 검사 흐름입니다. 서버에서 세션과 사진 소유자를 확인한 뒤 브라우저가 5분간 유효한 서명 URL로 사진을 읽습니다.
+
 | 영역 | 구성과 역할 |
 | --- | --- |
 | 웹 | Vercel에서 Next.js 16, React 19, TypeScript, Tailwind CSS로 모바일 웹과 API를 제공합니다. |
@@ -100,6 +126,18 @@
 | 아웃솔 추론 | Next.js API가 Sharp로 양쪽 사진을 전처리합니다. Render의 FastAPI 서버가 YOLO26s 기반 ONNX 모델을 실행하고 웹 API가 두 크기의 예측을 비교해 판정합니다. |
 | 사진과 공유 | Supabase 비공개 버킷에 사진을 보관하고 소유자에게 만료 시간이 있는 링크를 발급합니다. 카카오 공유에는 결과 요약과 서비스 링크를 담습니다. |
 | 회귀 검사 | GitHub Actions에서 PR마다 JavaScript 테스트, Python 모델 서버 테스트, ESLint, 프로덕션 빌드를 실행합니다. |
+
+## 주요 트러블슈팅
+
+| 문제와 상세 기록 | 해결 방법 | 검증 결과 |
+| --- | --- | --- |
+| [두 장 분석 중 타임아웃](docs/troubleshooting/inference-timeout.md) | 모델 요청 4개를 하나로 묶고 CPU 스레드 제한 | 로컬 Docker에서 모델 로드 후 217.6초 → 22.7초 |
+| [로그인 세션과 소유권](docs/troubleshooting/oauth-session-security.md) | OAuth 시도 일회성 처리와 서버 세션 검증 | 콜백 재사용, 만료, 로그아웃 후 접근 차단 확인 |
+| [아웃솔 사진 비공개 전환](docs/troubleshooting/private-image-storage.md) | 기존 사진 경로 이관과 서명 URL 발급 | 운영 점검에서 공개 URL이 남은 분석 행 0건 |
+| [설정 저장으로 누락되던 거리](docs/troubleshooting/mileage-calculation.md) | 프로필 수정 시각과 거리 계산 시점 분리 | 하루 중 두 번 저장해도 24시간 후 3 km 누적 확인 |
+| [여러 켤레로 데이터 이관](docs/troubleshooting/multi-shoe-migration.md) | 켤레별 ID와 소유자 제약 도입 | 기존 9켤레의 거리·체크포인트·러닝 상태 보존 |
+| [잘린 밑창을 정상으로 판정](docs/outsole-analysis-evaluation.md#clipped-ends-with-both-detection-boxes-in-frame) | 탐지 박스와 원본 경계 픽셀을 두 단계로 검증 | 회귀 세트 오통과 4/26 → 2/26 → 0/26, 별도 검증 5/20 유지 |
+| [재학습 후보의 성능 저하](docs/outsole-analysis-evaluation.md#targeted-retraining-with-the-reviewed-wear-examples) | 같은 사진과 판정 기준으로 후보 비교 후 기존 모델 유지 | 정상 사진 정답 18/38 → 14/38, 재촬영 12/38 → 18/38 |
 
 ## 로컬 실행
 
