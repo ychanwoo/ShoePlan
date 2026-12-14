@@ -209,6 +209,8 @@ The API regression uses the real batch classifier and in-memory storage with a p
 
 ## Clipped ends with both detection boxes in frame
 
+앞끝과 뒤꿈치를 잘라 만든 사진 26장 중 4장이 처음에 통과했다. [탐지 박스 검사](https://github.com/ychanwoo/ShoePlan/pull/179)로 2건을 걸러냈고, 남은 두 장은 박스가 사진 안에 들어와도 실제 밑창이 잘려 있었다. [원본 픽셀 검사](https://github.com/ychanwoo/ShoePlan/pull/181)를 추가해 두 장도 걸러냈다. 정상 사진 재촬영은 12/38로 유지됐다. 이 사례들을 보며 규칙을 조정했으므로 별도 검증 세트의 오통과 5/20도 함께 보고한다. [판정 코드](../src/lib/outsoleDecision.ts) · [이슈 #178](https://github.com/ychanwoo/ShoePlan/issues/178) · [이슈 #180](https://github.com/ychanwoo/ShoePlan/issues/180)
+
 Two edge crops still passed the preceding fix because both detections fit inside the photo. In the paired review, one crop lost the toe end and the other lost the heel end. The original versions showed both ends. The remaining defect was in photo completeness even though the detector supplied a wear result.
 
 The new check uses the original photo pixels after EXIF orientation, excluding model letterboxing. It runs only when the two qualified, in-frame detections agree on the wear class, overlap by at least 70% IoU in photo coordinates, and a detected end is within 1.5% of the photo edge. It requests a retake if at least eight of fifteen samples across the sole continue from the edge into the photo and contrast with both flanks. A flat white flank can be padding from a prior resize, so its contrast alone does not trigger a retake. The two inference calls per photo and model weights are unchanged.
@@ -275,6 +277,8 @@ The shortlist contains 55 distinct shoe groups. The 15 hard examples include one
 Use the shortlist to target sampling in the next retraining comparison while retaining the broader clean training split for coverage. Keep the existing evaluation groups sealed and compare the effect of changing sample selection with the model architecture, input settings and decision rules fixed.
 
 ## Targeted retraining with the reviewed wear examples
+
+선별한 55장을 반영해 재학습한 후보는 과회외 정답이 4/8에서 5/8로 늘었지만 과회내는 2/10에 머물렀다. 마모 없음 5장은 두 크기 모두 해당 분류 점수가 가장 높았으나, 최소 한 크기에서 탐지 박스가 사진 경계를 넘어 재촬영으로 바뀌었다. 잘린 사진 오통과도 0/26에서 6/26으로 늘어 기존 모델을 유지했다. [비교 스크립트](../scripts/outsole/compare-outsole-weights.mjs) · [이슈 #184](https://github.com/ychanwoo/ShoePlan/issues/184) · [PR #185](https://github.com/ychanwoo/ShoePlan/pull/185)
 
 Prepare a new local experiment from the previous group-disjoint dataset, the reviewed inventory, and the final 55-example selection. Verify that each shortlisted photo still has the original annotation and class. Use one reviewed export variant per selected side and give each of the 15 hard cases an additional training entry. Hold back all five shoe groups flagged for provenance review, including their other side. Keep all other eligible shoe sides and match the previous run's total of 704 training entries. Keep all 29 validation images and labels byte-for-byte.
 
@@ -431,7 +435,7 @@ for split in test tuning; do
     --report "$REVIEW_DIR/$split-current.json" --photos "$REVIEW_DIR/$split-photos" \
     > "$REVIEW_DIR/$split-visibility.json"
 done
-python -m unittest discover -s scripts -p 'test_box_independent_outsole_visibility.py'
+python -m unittest discover -s scripts/outsole -p 'test_box_independent_outsole_visibility.py'
 ```
 
 Create the local review directory before running these commands. The replay requires Python with NumPy and OpenCV. This run used NumPy 2.4.6 and OpenCV 5.1.0. Review photos and per-photo reports stay outside Git. The texture variant was developed after reviewing the silhouette errors, so its result is an exploratory replay on these data.
@@ -473,7 +477,7 @@ python scripts/outsole/evaluate-inward-wear-classifier.py \
   --tuning-report "$REVIEW_DIR/tuning-current.json" --tuning-photos "$REVIEW_DIR/tuning-photos" \
   --test-report "$REVIEW_DIR/test-current.json" --test-photos "$REVIEW_DIR/test-photos" \
   > "$REVIEW_DIR/comparison.json"
-python -m unittest discover -s scripts -p 'test_inward_wear_classifier.py'
+python -m unittest discover -s scripts/outsole -p 'test_inward_wear_classifier.py'
 ```
 
 Create the local review directory before running the commands. Use the group-disjoint inventory and final reviewed selection from the earlier training example review. This replay uses OpenCV, NumPy and SciPy.
