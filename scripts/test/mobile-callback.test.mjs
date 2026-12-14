@@ -36,3 +36,17 @@ test('malformed mobile redirects cannot crash validation or escape the app callb
   assert.equal(stateLib.isMobileOauthState({source:'shoeplan-app',provider:'google',appRedirect},'google'),false);
  }
 });
+
+for (const provider of ["google","naver","kakao"]) {
+ test(provider+" mobile v2 returns only code and matching state",async()=>{
+ const state=JSON.stringify({source:"shoeplan-app",appRedirect:"shoeplanexpo://auth-callback",provider,version:2,nonce:"n"});
+ const cb=load(()=>assert.fail("Exchange requires the initiating app's verifier"));
+ await assert.rejects(cb.redirectMobileOauthCallbackIfNeeded(provider,{state,code:"a+b/="}),e=>{
+ const url=new URL(e.redirect);
+ assert.equal(url.protocol+"//"+url.host,"shoeplanexpo://auth-callback");
+ assert.deepEqual(Object.fromEntries(url.searchParams),{state,code:"a+b/="});
+ return true;
+ });
+ await assert.rejects(cb.redirectMobileOauthCallbackIfNeeded(provider,{state,error:"denied",code:"secret"}),e=>Boolean(e.redirect&&!e.redirect.includes("secret")));
+ });
+}

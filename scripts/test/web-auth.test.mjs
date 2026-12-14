@@ -233,3 +233,20 @@ test("native bearer sessions use the same owner and revocation rules without coo
   jar.delete("authorization");
   assert.equal((await auth.getWebSession()).oauthId, "browser");
 });
+
+test("mobile login requires the initiating verifier and consumes the attempt once", async () => {
+  const { deps, auth } = fixture();
+  const route = load("app/api/mobile/session/route", { ...deps,
+    "@/lib/oauthConfig": load("lib/oauthConfig", {}),
+    "@/lib/mobileState": load("lib/mobileState", {}),
+    "@/lib/mobileOauth": { exchangeProviderCode: async () => ({ oauth_id: "runner" }) },
+  });
+  const provider = "google";
+  const { state, verifier } = await (await route.POST(request({ provider, action: "start" }))).json();
+  const nonce = JSON.parse(state).nonce;
+  const finish = (key) => route.POST(request({ provider, state, verifier:key, action:"finish", code:"test" }));
+  assert.equal((await finish(nonce)).status, 401);
+  const { token } = await (await finish(verifier)).json();
+  assert.equal((await auth.readWebSession(token)).oauthId, "runner");
+  assert.equal((await finish(verifier)).status, 401);
+});

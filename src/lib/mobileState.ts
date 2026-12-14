@@ -3,6 +3,7 @@ export type MobileOauthProvider = "google" | "kakao" | "naver";
 export interface MobileOauthState {
   appRedirect?: string;
   nonce?: string;
+  version?: number;
   provider?: MobileOauthProvider;
   source?: string;
 }
