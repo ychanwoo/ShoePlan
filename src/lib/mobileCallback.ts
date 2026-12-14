@@ -26,6 +26,17 @@ export async function redirectMobileOauthCallbackIfNeeded(
     return;
   }
 
+  if (mobileState?.version === 2) {
+    const target = new URL("shoeplanexpo://auth-callback");
+    if (code && !first(searchParams.error)) {
+      target.searchParams.set("code", code);
+      target.searchParams.set("state", state);
+    } else {
+      target.searchParams.set("error", "cancelled");
+    }
+    redirect(target.toString());
+  }
+
   const callbackUrl = new URL(mobileState!.appRedirect!);
 
   try {
