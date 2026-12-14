@@ -1,11 +1,9 @@
 import { NextResponse } from "next/server";
-import { cookies } from "next/headers";
-import { privateResponseHeaders, revokeWebSession, webAttemptCookie, webCookieOptions, webSessionCookie } from "@/lib/webAuth";
+import { requestSessionToken, privateResponseHeaders, revokeWebSession, webAttemptCookie, webCookieOptions, webSessionCookie } from "@/lib/webAuth";
 
 export async function POST() {
   try {
-    const cookieStore = await cookies();
-    await revokeWebSession(cookieStore.get(webSessionCookie)?.value);
+    await revokeWebSession(await requestSessionToken());
     const response = NextResponse.json({ success: true }, { headers: privateResponseHeaders });
 
     for (const name of [

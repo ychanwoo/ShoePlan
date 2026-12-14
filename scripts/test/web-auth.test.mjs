@@ -64,7 +64,7 @@ function fixture() {
   };
   const common = {
     "@supabase/supabase-js": { createClient: () => supabase },
-    "next/headers": { cookies: async () => ({
+    "next/headers": { headers: async () => ({ get: () => jar.get("authorization") ?? null }), cookies: async () => ({
       get: (name) => jar.has(name) ? { value: jar.get(name) } : undefined,
     }) },
   };
@@ -219,4 +219,17 @@ test("protected writes require a verified session before reading input or reachi
     assert.equal(response.status, 401, path);
     if (route.GET) assert.equal((await route.GET()).status, 401, path);
   }
+});
+
+test("native bearer sessions use the same owner and revocation rules without cookie fallback", async () => {
+  const { auth, deps, jar } = fixture();
+  jar.set(auth.webSessionCookie, (await auth.createWebSession("browser", "google")).token);
+  jar.set("authorization", "Bearer invalid");
+  assert.equal(await auth.getWebSession(), null);
+  jar.set("authorization", "Bearer " + (await auth.createWebSession("app", "naver")).token);
+  assert.equal((await auth.getWebSession()).oauthId, "app");
+  assert.equal((await load("app/api/logout/route", deps).POST()).status, 200);
+  assert.equal(await auth.getWebSession(), null);
+  jar.delete("authorization");
+  assert.equal((await auth.getWebSession()).oauthId, "browser");
 });

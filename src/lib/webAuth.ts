@@ -1,6 +1,6 @@
 import { createHash, randomBytes } from "node:crypto";
 import { createClient } from "@supabase/supabase-js";
-import { cookies } from "next/headers";
+import { cookies, headers } from "next/headers";
 import type { OAuthProvider } from "@/lib/oauthConfig";
 
 const sessionTtl = 60 * 60 * 24 * 30;
@@ -107,8 +107,14 @@ export async function readWebSession(token: string | undefined) {
   return { oauthId: data.oauth_id, provider: data.provider };
 }
 
+export async function requestSessionToken() {
+  const auth = (await headers()).get("authorization");
+  if (auth !== null) return /^Bearer ([A-Za-z0-9_-]{43})$/.exec(auth)?.[1];
+  return (await cookies()).get(webSessionCookie)?.value;
+}
+
 export async function getWebSession() {
-  return readWebSession((await cookies()).get(webSessionCookie)?.value);
+  return readWebSession(await requestSessionToken());
 }
 
 export async function revokeWebSession(token: string | undefined) {
